@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reconcileTerminalClientData, resolveTerminalPresence, terminalDiscoveryEntries, resolveTerminalRosterPresence } from '../src/services/terminalPresence.js'
+import { reconcileTerminalClientData, resolveTerminalPresence, terminalDiscoveryEntries, resolveTerminalRosterPresence, parseNeighborTables, neighborEvidence } from '../src/services/terminalPresence.js'
 import { parseWechatClientPresence } from '../src/services/wechatClientPresence.js'
 
 const online = { mac: 'AA:BB:CC:DD:EE:FF', ip: '192.168.100.88', name: '客厅电脑', status: 'online' }
@@ -155,4 +155,47 @@ test('all other cases follow independent QWRT neighbour/Wi-Fi state', () => {
     assert.deepEqual({ online: unknown.online, onlineKnown: unknown.onlineKnown },
       { online: false, onlineKnown: false })
   }
+})
+
+const neighborResponse = (...lines) => ({code: 0, stdout: lines.join('\n')})
+const testMac = 'AA:BB:CC:DD:EE:FF'
+
+test('active IPv4 and non-router IPv6 NUD observations support presence; permanent entries do not prove it', () => {
+  for (const state of ['REACHABLE', 'DELAY', 'PROBE']) {
+    for (const ip of ['192.168.100.88', '2001:db8::88']) {
+      const table = parseNeighborTables([neighborResponse(ip + ' dev br-lan lladdr ' + testMac + ' ' + state + ' extern_learn')])
+      assert.equal(neighborEvidence(table, testMac, ip).status, 'online')
+    }
+  }
+  const table = parseNeighborTables([neighborResponse('192.168.100.88 dev br-lan lladdr ' + testMac + ' PERMANENT')])
+  assert.equal(neighborEvidence(table, testMac).status, 'unknown')
+})
+
+test('IPv6 stale and router entries are ignored; IPv4 failed without a MAC is matched by IP', () => {
+  const table = parseNeighborTables([neighborResponse(
+    '192.168.100.88 dev br-lan FAILED',
+    'fe80::88 dev br-lan lladdr ' + testMac + ' STALE',
+    'fe80::1 dev br-lan lladdr ' + testMac + ' router REACHABLE'
+  )])
+  assert.deepEqual(neighborEvidence(table, testMac, '192.168.100.88', 'fe80::88'), {status: 'offline', ipv4Stale: false})
+  assert.equal(neighborEvidence(table, testMac).status, 'unknown')
+})
+
+test('IPv4 stale is weak evidence, usable only with fresh confirmed wired attachment', () => {
+  const table = parseNeighborTables([neighborResponse('192.168.100.88 dev br-lan lladdr ' + testMac + ' STALE')])
+  const evidence = neighborEvidence(table, testMac)
+  assert.deepEqual(evidence, {status: 'unknown', ipv4Stale: true})
+  const fallback = {qwrtIpv4Stale: evidence.ipv4Stale}
+  assert.equal(resolveTerminalRosterPresence(fallback).online, false)
+  assert.equal(resolveTerminalRosterPresence({...fallback, confirmedWired: true}).online, true)
+  assert.equal(resolveTerminalRosterPresence({...fallback, confirmedWired: true, qwrtOnlineKnown: true}).online, false)
+  assert.equal(resolveTerminalRosterPresence({...fallback, confirmedWired: true, xiaomiReportedOffline: true}).online, false)
+  assert.equal(resolveTerminalRosterPresence({...fallback, monitored: {status: 'online'}, xiaomiReportedOffline: true}).online, true)
+})
+
+test('neighbor evidence does not mark a previous lease online after IP reassignment', () => {
+  const table = parseNeighborTables([neighborResponse('192.168.100.88 dev br-lan lladdr 02:00:00:00:00:01 REACHABLE')])
+  assert.equal(neighborEvidence(table, testMac, '192.168.100.88').status, 'unknown')
+  assert.equal(neighborEvidence(table, '02:00:00:00:00:01', '192.168.100.88').status, 'online')
+  assert.equal(parseNeighborTables([{code: 1, stdout: ''}]).available, false)
 })
