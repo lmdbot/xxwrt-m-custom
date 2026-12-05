@@ -63,7 +63,7 @@ const ENGLISH = Object.freeze({
   '远程唤醒终端': 'Wake devices remotely', '代理节点与服务管理': 'Proxy nodes & service management',
   '运行状态、访问规则与备份维护': 'Status, access rules & backups',
   '服务开关、自动激活与配置文件': 'Service control, auto activation & configuration',
-  '通知渠道与推送配置': 'Notification channels & push settings',
+  '邻居发现': 'Neighbor discovery',
   '代理模式与运行控制': 'Proxy mode & service controls',
   '联网监测状态': 'Connectivity monitoring',
   'Carbon 主题设置': 'Carbon theme settings', 'LuCI 主题与在线更新': 'LuCI theme & online updates',

@@ -469,6 +469,50 @@ test('one saved router opens login automatically and preloads terminal data befo
 })
 
 
+test('QWRT terminal refresh discovers live LAN neighbors without external integrations', async ({ page }) => {
+  let live = true
+  let reads = 0
+  const retiredCalls = []
+  await page.route('**/ubus', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({status:204, headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'*'}})
+      return
+    }
+    const request = route.request().postDataJSON()
+    const reply = item => {
+      const args = item.params || []
+      const [_, object, method, params] = args
+      if (/wechatpush|xxwrt-xiaomi/i.test(JSON.stringify(args))) retiredCalls.push(args)
+      let output = dataFor(object, method, params)
+      if (object === 'file' && method === 'exec' && params?.command === '/sbin/ip' && params.params?.join(' ') === '-4 neigh show') {
+        reads++
+        output = {code:0,stdout: output.stdout + (live
+          ? '192.168.100.99 dev br-lan lladdr 02:00:00:00:00:99 REACHABLE\n'
+          : '192.168.100.99 dev br-lan lladdr 02:00:00:00:00:99 FAILED\n')}
+      }
+      return {jsonrpc:'2.0',id:item.id,result:output == null ? [6] : [0,output]}
+    }
+    await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
+      body:JSON.stringify(Array.isArray(request) ? request.map(reply) : reply(request))})
+  })
+  await page.addInitScript(() => localStorage.setItem('xxwrt_material_saved_devices_v1', JSON.stringify([{
+    id:'qwrt-terminal',name:'主路由',address:'http://192.168.100.1',username:'root',createdAt:Date.now(),rememberPassword:false
+  }])))
+  await page.goto('/')
+  await page.getByRole('textbox',{name:'路由器密码'}).fill('mock-only')
+  await page.getByRole('button',{name:'登录并进入'}).click()
+  await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
+  await page.getByRole('button',{name:'设备',exact:true}).click()
+  const neighbor = page.locator('.terminal-tile').filter({hasText:'02:00:00:00:00:99'})
+  await expect(neighbor.locator('.v3-client-state')).toHaveText('在线')
+  const before = reads
+  live = false
+  await page.getByRole('button',{name:'刷新当前页面'}).click()
+  await expect.poll(()=>reads).toBeGreaterThan(before)
+  await expect(neighbor).toHaveCount(0)
+  expect(retiredCalls).toEqual([])
+})
+
 test('multiple saved routers remain on router management at startup', async ({ page }) => {
   await page.route('**/ubus', handler)
   await page.addInitScript(() => localStorage.setItem('xxwrt_material_saved_devices_v1', JSON.stringify([

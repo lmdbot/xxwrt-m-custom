@@ -46,24 +46,24 @@ test('English also localizes dropdowns and notification overlays created after c
     root.id = 'locale-overlay-probe'
     root.innerHTML = [
       '<div class="v-overlay__content" role="dialog"><span>重新读取会丢弃此文件的未保存修改，是否继续？</span></div>',
-      '<div class="v-overlay__content" role="listbox"><div role="option">关闭推送</div><div role="option">企业微信 Markdown</div></div>',
+      '<div class="v-overlay__content" role="listbox"><div role="option">规则模式</div><div role="option">全局模式</div></div>',
       '<div class="v-snackbar__content" role="status">最新状态已刷新</div>',
       '<span id="overlay-tooltip" title="检查更新失败：HTTP 403">Info</span>',
-      '<code>/usr/share/wechatpush/api/diy.json</code>'
+      '<code>/etc/config/network</code>'
     ].join('')
     document.body.append(root)
   })
   const overlay = page.locator('#locale-overlay-probe')
   await expect(overlay.getByRole('dialog')).toContainText('Reloading will discard unsaved changes')
-  await expect(overlay.getByRole('option', { name: 'Disable notifications' })).toBeVisible()
-  await expect(overlay.getByRole('option', { name: 'WeCom Markdown' })).toBeVisible()
+  await expect(overlay.getByRole('option', { name: 'Rule mode' })).toBeVisible()
+  await expect(overlay.getByRole('option', { name: 'Global mode' })).toBeVisible()
   await expect(overlay.getByRole('status')).toHaveText('Status refreshed')
   await expect(overlay.locator('#overlay-tooltip')).toHaveAttribute('title', 'Update check failed: HTTP 403')
-  await expect(overlay.locator('code')).toHaveText('/usr/share/wechatpush/api/diy.json')
+  await expect(overlay.locator('code')).toHaveText('/etc/config/network')
 
   // A locale switch must retranslate the original source, not the English text.
   await page.getByRole('radio', { name: '繁體中文' }).check()
-  await expect(overlay.getByRole('option', { name: '關閉推送' })).toBeVisible()
+  await expect(overlay.getByRole('option', { name: '規則模式' })).toBeVisible()
   await expect(overlay.getByRole('status')).toHaveText('最新狀態已刷新')
   await page.getByRole('radio', { name: 'English' }).check()
   await expect(overlay.getByRole('status')).toHaveText('Status refreshed')

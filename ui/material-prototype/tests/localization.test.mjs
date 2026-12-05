@@ -63,7 +63,7 @@ test('Lucky core health and interpolated settings remain readable in English', (
     '管理端口：16601': 'Management port: 16601',
     '后台外网访问：允许': 'Remote admin access: Allowed',
     '安全入口：已设置': 'Secure access: Configured',
-    'DIY 自定义推送': 'DIY custom notification'
+    '邻居发现': 'Neighbor discovery'
   }
   for (const [chinese, english] of Object.entries(expected)) {
     assert.equal(translateText(chinese, 'en'), english, chinese)
@@ -72,13 +72,8 @@ test('Lucky core health and interpolated settings remain readable in English', (
 
 test('English translates dropdown options, action toasts, and confirmation dialogs', () => {
   const expected = {
-    '关闭推送': 'Disable notifications',
-    '企业微信 Markdown': 'WeCom Markdown',
-    'Server酱': 'ServerChan',
-    '邮件 msmtp': 'Email (msmtp)',
     '规则模式': 'Rule mode',
     '全局模式': 'Global mode',
-    '设备上线通知': 'Device online notification',
     '最新状态已刷新': 'Status refreshed',
     '节点切换成功，重启命令已执行': 'Node changed; restart command completed',
     'SSR Plus+ 已启动': 'SSR Plus+ started',
@@ -99,7 +94,7 @@ test('dynamic snackbar messages preserve identifiers while translating app copy'
   assert.equal(translateText('检查更新失败：HTTP 403', 'en'), 'Update check failed: HTTP 403')
   assert.equal(translateText('配置文件读取失败：RPC denied', 'en'), 'Failed to read configuration file: RPC denied')
   assert.equal(translateText('AA:BB:CC:DD:EE:FF', 'en'), 'AA:BB:CC:DD:EE:FF')
-  assert.equal(translateText('/usr/share/wechatpush/api/diy.json', 'en'), '/usr/share/wechatpush/api/diy.json')
+  assert.equal(translateText('/etc/config/network', 'en'), '/etc/config/network')
 })
 
 
