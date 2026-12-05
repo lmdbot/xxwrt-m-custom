@@ -11,14 +11,14 @@ test('Material 3.0 has exactly five primary tabs in approved order', () => {
   assert.deepEqual(V3_TABS.map(tab => tab.id), ['home','clients','network','apps','more'])
 })
 
-test('all 28 existing tools have one and only one canonical home', () => {
+test('all 27 existing tools have one and only one canonical home', () => {
   const tools = [
     ...V3_OVERVIEW_FEATURE_IDS,
     ...V3_DEVICE_FEATURE_IDS,
     ...V3_NETWORK_FEATURE_IDS,
     ...V3_TOOL_GROUPS.flatMap(group => group.ids)
   ]
-  assert.equal(tools.length, 28)
+  assert.equal(tools.length, 27)
   assert.equal(new Set(tools).size, tools.length)
   assert.equal(Object.keys(V3_FEATURE_HOME).length, tools.length)
   assert.equal(featureHome('trends'), 'home')
