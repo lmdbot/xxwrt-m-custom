@@ -50,7 +50,7 @@ export function parseNeighborTables(responses) {
     for (const line of response.stdout.split(/\r?\n/)) {
       const parts = line.trim().split(/\s+/)
       if (parts.length < 3 || !parts.includes('dev')) continue
-      const state = parts.findLast(part => NEIGHBOR_STATES.has(part))
+      const state = [...parts].reverse().find(part => NEIGHBOR_STATES.has(part))
       if (!state) continue
       const ip = neighborIp(parts[0])
       const ipv6 = ip.includes(':')

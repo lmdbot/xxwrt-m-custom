@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const appGroups = {
   "ShadowSocksR Plus+": "插件中心", "OpenClash": "插件中心",
   "Lucky": "插件中心", "Vlmcsd KMS": "插件中心",
-  "微信推送": "插件中心", "Internet Detector": "插件中心",
+  "Internet Detector": "插件中心",
   "Carbon 主题设置": "插件中心",
   "进程": "系统管理", "启动项": "系统管理",
   "软件包": "系统管理", "服务管理": "系统管理",
@@ -137,9 +137,7 @@ const dataFor = (object, method, params = {}) => {
       assignedAddresses: ['10.10.10.2/24'] }]),
     peers: '[]'
   }
-  if (object === 'service' && method === 'list' && params.name === 'wechatpush') {
-    return { wechatpush: { instances: { instance1: { running: true } } } }
-  }
+  if (object === 'network.interface.lan' && method === 'status') return {device:'br-lan', l3_device:'br-lan'}
   if (object === 'network.interface' && method === 'dump') return {
     interface: [
       { interface: 'lan', device: 'br-lan', up: true, proto: 'static', 'ipv4-address': [{ address: '192.168.100.1', mask: 24 }] },
@@ -187,21 +185,9 @@ const dataFor = (object, method, params = {}) => {
   }
   if (object === 'file' && method === 'exec' && params.command === '/usr/libexec/lucky-watchdog')
     return { code: 0, stdout: '{"enabled":true,"scheduled":true,"paused":false}' }
-  if (object === 'file' && method === 'read' && params.path === '/tmp/wechatpush/devices.json') {
-    return { data: JSON.stringify({ devices: [
-      { name: 'Phone', ip: '192.168.100.88', mac: 'AA:BB:CC:DD:EE:FF', status: 'online', interface: 'LAN', uptime: String(Math.floor(Date.now() / 1000) - 3661) },
-      // AP monitor sees a device online although the router ARP lookup failed.
-      { name: 'AP备注手机', ip: '192.168.100.89', mac: 'A6:83:E7:2C:91:0F', status: 'online', interface: '5G', uptime: '1小时' },
-      { name: 'MacBook-Air', ip: '192.168.100.90', mac: 'F0:EE:7A:91:AA:12', status: 'offline', interface: '5G' }
-    ] }) }
-  }
   if (object === 'file' && method === 'read' && params.path === '/proc/sys/net/ipv4/tcp_congestion_control') {
     return { data: 'bbr\n' }
   }
-  if (object === 'file' && method === 'read' && params.path === '/usr/share/wechatpush/api/diy.json') {
-    return { data: '{"url":"https://example.invalid/test","type":{"text":"hello"}}\n' }
-  }
-  if (object === 'file' && method === 'write' && params.path === '/usr/share/wechatpush/api/diy.json') return {}
   if (object === 'file' && method === 'read') {
     return { data: 'nf_conntrack_count' === 'nf_conntrack_count' ? '2070' : '65535' }
   }
@@ -240,7 +226,6 @@ const dataFor = (object, method, params = {}) => {
     firewall: { enabled: true, running: true },
     dnsmasq: { enabled: false, running: true },
     shadowsocksr: { enabled: true, running: true },
-    wechatpush: { enabled: true }, // live state comes from service.list procd
     openclash: { enabled: true, running: true },
     'internet-detector': { enabled: true, running: true },
     zerotier: { enabled: true, running: true }
@@ -274,12 +259,7 @@ const dataFor = (object, method, params = {}) => {
     if (params.params?.join(' ') === '-j listnetworks') return { code: 0, stdout: JSON.stringify([{ id: '1234567890abcdef', name: 'home', status: 'OK', mac: 'aa:bb:cc:dd:ee:ff', type: 'PRIVATE', portDeviceName: 'ztsjsdnpbo', assignedAddresses: ['10.10.10.2/24'] }]) }
     return { code: 0, stdout: '200 listnetworks 1234567890abcdef home aa:bb:cc:dd:ee:ff OK PRIVATE zt0 10.10.10.2/24\n' }
   }
-  // WeChatPush ACL permits executing its script, but NOT arbitrary /bin/bash.
   if (object === 'file' && method === 'exec' && params.command === '/bin/bash') return null
-  if (object === 'file' && method === 'exec' && params.command === '/usr/share/wechatpush/wechatpush') {
-    if (params.params?.length === 1 && params.params[0] === 'test') return { code: 0, stdout: '{"url":"https://example.invalid/secret-webhook-key","content":"sensitive request payload"}' }
-    return null
-  }
   if (object === 'file' && method === 'exec' && !ssrExecAllowed &&
       ['/bin/nc', '/usr/bin/nping'].includes(params.command)) return null
   if (object === 'file' && method === 'exec' && params.command === '/usr/share/shadowsocksr/update_components.sh') {
@@ -353,9 +333,6 @@ const dataFor = (object, method, params = {}) => {
     node1: { '.type': 'servers', '.name': 'node1', alias: '香港节点', type: 'ssr', server: '203.0.113.10', server_port: '8388' },
     node2: { '.type': 'servers', '.name': 'node2', alias: '新加坡节点', type: 'ssr', server: '203.0.113.11', server_port: '8388' },
     node3: { '.type': 'servers', '.name': 'node3', alias: '日本节点', type: 'ssr', server: '203.0.113.12', server_port: '8388' }
-  } }
-  if (object === 'uci' && method === 'get' && params.config === 'wechatpush') return { values: {
-    config: { '.type': 'wechatpush', '.name': 'config', enable: '1', jsonpath: '/usr/share/wechatpush/api/pushplus.json', pushplus_token: 'test-token', sleeptime: '60' }
   } }
   if (object === 'uci' && method === 'get' && params.config === 'openclash') return { values: {
     config: { '.type': 'openclash', '.name': 'config', enable: '1', en_mode: 'fake-ip', proxy_mode: 'rule', ipv6_enable: '0', enable_udp_proxy: '1', router_self_proxy: '1' }
@@ -491,97 +468,6 @@ test('one saved router opens login automatically and preloads terminal data befo
   await expect.poll(() => terminalReads).toBeGreaterThan(beforeManualRefresh)
 })
 
-test('manual terminal refresh reads new WeChatPush data and never replays prior status on failure', async ({ page }) => {
-  let mode = 'live'
-  let monitorReads = 0
-  await page.route('**/ubus', async route => {
-    if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: {
-        'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': '*'
-      } })
-      return
-    }
-    const request = route.request().postDataJSON()
-    const reply = item => {
-      const args = item.params || []
-      let output
-      if (args[1] === 'file' && args[2] === 'read' && args[3]?.path === '/tmp/wechatpush/devices.json') {
-        monitorReads++
-        output = mode === 'invalid' ? { data:'{broken json' } : { data: JSON.stringify({ devices: [
-          { mac: 'AA:BB:CC:DD:EE:FF', ip: '192.168.100.88',
-            name: '监控命名电脑', status: mode === 'offline' ? 'offline' : 'online', interface: 'LAN' },
-          { mac: 'A6:83:E7:2C:91:0F', ip: '192.168.100.89',
-            name: '监控命名手机', status: 'offline', interface: '5G' },
-          // Offline-only history must NOT enter the current QWRT ∪ WeChat-online roster.
-          { mac: '66:55:44:33:22:11', ip: '192.168.100.42',
-            name: '监控记忆设备', status: 'offline', interface: 'LAN' },
-          // Online-only WeChatPush record is admitted even without a QWRT lease.
-          { mac: '55:44:33:22:11:00', ip: '192.168.100.41',
-            name: '监控专属在线设备', status: mode === 'offline' ? 'offline' : 'online',
-            interface: '2.4G' }
-        ] }) }
-      } else if (args[1] === 'file' && args[2] === 'read' &&
-        args[3]?.path === '/usr/share/wechatpush/api/device_aliases.list') {
-        output = mode === 'invalid' ? null : { data:'AA:BB:CC:DD:EE:FF 我的电脑\n' }
-      } else output = dataFor(args[1], args[2], args[3])
-      return { jsonrpc:'2.0', id:item.id, result: output == null ? [6] : [0,output] }
-    }
-    await route.fulfill({ status:200, contentType:'application/json',
-      headers: { 'Access-Control-Allow-Origin':'*' },
-      body:JSON.stringify(Array.isArray(request) ? request.map(reply) : reply(request)) })
-  })
-  await page.addInitScript(() => localStorage.setItem('xxwrt_material_saved_devices_v1', JSON.stringify([{
-    id:'wechat-terminal', name:'主路由', address:'http://192.168.100.1',
-    username:'root', createdAt:Date.now(), rememberPassword:false
-  }])))
-  await page.goto('/')
-  await page.getByRole('textbox', { name:'路由器密码' }).fill('mock-only')
-  await page.getByRole('button', { name:'登录并进入' }).click()
-  await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
-  await page.getByRole('button', { name:'设备', exact:true }).click()
-
-  const computer = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
-  const phone = page.locator('.terminal-tile').filter({hasText:'A6:83:E7:2C:91:0F'})
-  const remembered = page.locator('.terminal-tile').filter({hasText:'66:55:44:33:22:11'})
-  const monitorOnly = page.locator('.terminal-tile').filter({hasText:'55:44:33:22:11:00'})
-  await expect(computer).toContainText('我的电脑')
-  await expect(computer.locator('.v3-client-state')).toHaveText('在线')
-  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
-  await expect(remembered).toHaveCount(0)
-  await expect(monitorOnly).toContainText('监控专属在线设备')
-  await expect(monitorOnly.locator('.v3-client-state')).toHaveText('在线')
-
-  // Even within the 45s prefetch window, returning to Devices must issue
-  // a new WeChatPush file read instead of showing app-cached observations.
-  const beforeReenter = monitorReads
-  await page.getByRole('button', {name:'概览',exact:true}).click()
-  await page.getByRole('button', {name:'设备',exact:true}).click()
-  await expect.poll(() => monitorReads).toBeGreaterThan(beforeReenter)
-
-  mode = 'invalid'
-  const before = monitorReads
-  await page.getByRole('button', {name:'刷新当前页面'}).click()
-  await expect.poll(()=>monitorReads).toBeGreaterThan(before)
-  // Invalid live data must drop all old WeChat-only evidence and aliases,
-  // but keep FRESH independent QWRT neighbour evidence: REACHABLE/FAILED.
-  await expect(page.getByText('微信推送实时终端数据不可用', {exact:false})).toBeVisible()
-  await expect(computer.locator('.v3-client-state')).toHaveText('在线')
-  await expect(computer).not.toContainText('我的电脑')
-  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
-  await expect(remembered).toHaveCount(0)
-  await expect(monitorOnly).toHaveCount(0)
-
-  // When WeChatPush recovers, new values become authoritative at once.
-  mode = 'offline'
-  await page.getByRole('button', {name:'刷新当前页面'}).click()
-  await expect(page.getByText('微信推送实时终端数据不可用', {exact:false})).toHaveCount(0)
-  await expect(computer).toContainText('我的电脑')
-  // WeChatPush OFFLINE is not an override: QWRT REACHABLE still means online.
-  await expect(computer.locator('.v3-client-state')).toHaveText('在线')
-  await expect(remembered).toHaveCount(0)
-  await expect(monitorOnly).toHaveCount(0)
-})
 
 test('multiple saved routers remain on router management at startup', async ({ page }) => {
   await page.route('**/ubus', handler)
@@ -828,7 +714,7 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
     await expect(page.locator('.v3-terminal-status button.is-selected')).toContainText('在线')
     await page.locator('.v3-terminal-status button').first().click()
     await page.getByRole('button', { name: '展开或收起终端来源筛选' }).click()
-    await expect(page.locator('.v3-source-chip')).toHaveCount(6) // WeChatPush source is available
+    await expect(page.locator('.v3-source-chip')).toHaveCount(6)
     await page.getByRole('button', { name: /DHCPv4/ }).click()
     await expect(page.locator('.terminal-tile')).toHaveCount(3)
 
@@ -1027,21 +913,21 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await page.getByRole('button', { name: /DHCPv4/ }).click()
   await expect(page.locator('.terminal-tile')).toHaveCount(3, { timeout: 15000 })
   await auditDarkTextContrast(page, ['.terminal-header p', '.terminal-mac', '.terminal-kind', '.terminal-source'])
-  await expect(page.locator('.terminal-online-dot.is-online')).toHaveCount(2)
-  await expect(page.locator('.terminal-online-dot.is-offline')).toHaveCount(1)
+  await expect(page.locator('.terminal-online-dot.is-online')).toHaveCount(1)
+  await expect(page.locator('.terminal-online-dot.is-offline')).toHaveCount(2)
   // Proven online, proven offline and unknown are distinct filter states.
   await page.locator('.v3-terminal-status button').filter({ hasText: '在线' }).click()
-  await expect(page.locator('.terminal-tile')).toHaveCount(2)
+  await expect(page.locator('.terminal-tile')).toHaveCount(1)
   await page.locator('.v3-terminal-status button').first().click()
   await expect(page.locator('.terminal-tile')).toHaveCount(3)
   // A stored host IP must never turn an unreachable terminal green.
-  await expect(page.locator('.terminal-tile').filter({ hasText: 'AP备注手机' }).locator('.terminal-online-dot')).toHaveClass(/is-online/)
+  await expect(page.locator('.terminal-tile').filter({ hasText: 'iPhone-15-Pro' }).locator('.terminal-online-dot')).toHaveClass(/is-offline/)
   await expect(page.locator('.terminal-tile').filter({ hasText: 'MacBook-Air' }).locator('.terminal-online-dot')).toHaveClass(/is-offline/)
   await expect(page.getByText('Apple · 手机')).toBeVisible()
   await expect(page.locator('.terminal-identity--brand')).toHaveCount(2)
   await expect(page.getByText('随机 MAC')).toHaveCount(2)
   await expect(page.getByText('MacBook-Air')).toBeVisible()
-  await expect(page.locator('.terminal-category-card')).toHaveCount(5)
+  await expect(page.locator('.terminal-category-card')).toHaveCount(6)
   await expect(page.locator('.v3-terminal-status button')).toHaveCount(4)
   await expect(page.locator('.terminal-category-grid')).toHaveCSS('display', 'flex')
   await expect(page.getByRole('button', { name: /DHCPv4/ })).toHaveAttribute('aria-pressed', 'true')
@@ -1165,7 +1051,7 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await expect(page.getByTestId('device-page-meta')).toHaveCount(0)
   await expect(page.locator('.router-toolbar-title')).not.toContainText('更新于')
   await expect(page.getByText('工具箱')).toBeVisible()
-  await expect(page.locator('.app-favorite-tile')).toHaveCount(6)
+  await expect(page.locator('.app-favorite-tile')).toHaveCount(5)
   await expect(page.locator('.app-category-card')).toHaveCount(4)
   await expect(page.locator('.app-tool-row')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '打开Lucky' })).toBeVisible()
@@ -1222,30 +1108,6 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await page.getByRole('button', { name: '安装组件更新' }).click()
   await expect(page.getByText('确认安装 SSR Plus+ 更新？')).toBeVisible()
   await page.getByRole('button', { name: '取消' }).click()
-  await page.getByRole('button', { name: '返回上一页' }).click()
-  await openApplication(page, '微信推送')
-  await expect(page.getByText('启用微信推送')).toBeVisible()
-  await expect(page.getByText('PushPlus', { exact: true }).first()).toBeVisible()
-  await page.getByRole('tab', { name: '在线设备' }).click()
-  await expect(page.locator('.wechat-device-address').first()).toBeVisible()
-  await auditDarkTextContrast(page, ['.wechat-device-address', '.wechat-device-address>span', '.app-compact-sub'])
-  await expect(page.locator('.wechat-online-row')).toHaveCount(2)
-  await expect(page.locator('.wechat-device-address')).toHaveCount(2)
-  await expect(page.locator('.wechat-device-address').first().locator('.wechat-device-ip')).toContainText('192.168.100.88')
-  await expect(page.locator('.wechat-device-address').first().locator('.wechat-device-mac')).toContainText('AA:BB:CC:DD:EE:FF')
-  await expect(page.locator('.wechat-device-address').first()).toHaveCSS('white-space', 'nowrap')
-  await expect(page.getByText('在线 1小时1分钟')).toBeVisible()
-  await expect(page.getByText('AP备注手机', { exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: '推送内容' }).click()
-  await expect(page.getByText('设备上线通知')).toBeVisible()
-  await expect(page.getByText('CPU 负载告警')).toBeVisible()
-  await page.getByRole('tab', { name: '高级' }).click()
-  await expect(page.getByText('小米 AP 设备信息辅助')).toBeVisible()
-  await page.getByRole('tab', { name: '基本配置' }).click()
-  await page.getByRole('button', { name: '发送测试推送' }).click()
-  await expect(page.getByText('测试推送命令已执行，请检查接收端是否收到消息')).toBeVisible()
-  await expect(page.getByText('https://example.invalid/secret-webhook-key')).toHaveCount(0)
-  await expect(page.getByText('sensitive request payload')).toHaveCount(0)
   await page.getByRole('button', { name: '返回上一页' }).click()
   await openApplication(page, 'OpenClash')
   await expect(page.getByText('代理模式', { exact: true }).first()).toBeVisible()
@@ -1488,7 +1350,7 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
     nodes.some(node => node.getBoundingClientRect().right > innerWidth + 2 || node.scrollWidth > node.clientWidth + 2))
   expect(wolCardsOverflow).toBe(false)
   await page.locator('.wol-neighbors-search input').fill('192.168.100.89')
-  await expect(page.locator('.wol-neighbor-card')).toContainText('AP备注手机')
+  await expect(page.locator('.wol-neighbor-card')).toContainText('iPhone-15-Pro')
   const wakeAlongsideName = await page.locator('.wol-neighbor-card').first().evaluate(node => {
     const name = node.querySelector('.wol-neighbor-card__name')?.getBoundingClientRect()
     const button = node.querySelector('.wol-neighbor-card__wake')?.getBoundingClientRect()
@@ -1534,12 +1396,12 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await page.getByRole('button', { name: '添加常用ShadowSocksR Plus+' }).click()
   await page.getByRole('button', { name: '上移ShadowSocksR Plus+' }).click()
   await page.getByRole('button', { name: '完成', exact: true }).click()
-  await expect(page.locator('.app-favorite-tile')).toHaveCount(6)
+  await expect(page.locator('.app-favorite-tile')).toHaveCount(5)
   await expect(page.locator('.app-favorites-grid').getByRole('button', { name: '打开ShadowSocksR Plus+' })).toBeVisible()
   await expect(page.locator('.app-favorites-grid').getByRole('button', { name: '打开Lucky' })).toHaveCount(0)
   await page.getByRole('button', { name: '展开全部应用' }).click()
   // V3 has 20 canonical Tools entries; other legacy features live under Overview, Devices and Network.
-  await expect(page.locator('.app-tool-row')).toHaveCount(20)
+  await expect(page.locator('.app-tool-row')).toHaveCount(19)
   for (const title of ['网络诊断', '日志中心', '配置备份恢复', '服务管理',
     '系统定时任务', '系统能力识别', '操作记录', '安全分析']) {
     await expect(page.getByRole('button', { name: '打开' + title })).toBeVisible()
