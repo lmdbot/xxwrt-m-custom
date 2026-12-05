@@ -13,6 +13,7 @@ import {
 import classicAppIconBase64 from '../assets/icons/xxwrtm-classic.png.b64?raw'
 import openwrtAppIconBase64 from '../assets/icons/openwrt-brand.png.b64?raw'
 import { readLanDhcpStatus } from './services/networkInterfaceConfig.js'
+import { resolveWechatHostname } from './services/wechatHostnames.js'
 import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, formatTerminalConnectionLabel } from './services/terminalPresence.js'
 import { loadPairedRoutes, removePairedRoute, readRouterIdentity, sameRouterIdentity } from './services/labFeatures.js'
 import { describeNavigationMotion, playInterfaceMotion } from './services/motionEngine.js'
@@ -597,7 +598,7 @@ const terminalDevices = computed(() => {
   })
   return [...byMac.values()].map(item => {
     const mac = String(item.mac || '').toUpperCase()
-    const hostname = item.name || item.hostname || ''
+    const hostname = resolveWechatHostname(clientData.value.wechatHostnames, mac, item.name || item.hostname || '')
     const identity = identifyDevice(item.identityName || item.name || item.hostname, mac)
     const { online, onlineKnown } = resolveTerminalRosterPresence({
       qwrtOnline: item.qwrtOnline === true,

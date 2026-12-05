@@ -469,8 +469,10 @@ test('one saved router opens login automatically and preloads terminal data befo
 })
 
 
-test('QWRT terminal refresh discovers live LAN neighbors without external integrations', async ({ page }) => {
+test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-only enrichment', async ({ page }) => {
   let live = true
+  let installed = false
+  let nameReadable = true
   let reads = 0
   const retiredCalls = []
   await page.route('**/ubus', async route => {
@@ -484,6 +486,17 @@ test('QWRT terminal refresh discovers live LAN neighbors without external integr
       const [_, object, method, params] = args
       if (/wechatpush|xxwrt-xiaomi/i.test(JSON.stringify(args))) retiredCalls.push(args)
       let output = dataFor(object, method, params)
+      if (object === 'rc' && method === 'list' && installed) output = {...output, wechatpush:{enabled:false}}
+      if (object === 'file' && method === 'read' && params?.path === '/tmp/wechatpush/devices.json') {
+        output = nameReadable ? {data:JSON.stringify({devices:[
+          {mac:'AA:BB:CC:DD:EE:FF',name:'推送记录电脑',status:'offline',ip:'10.9.9.9',interface:'5G'},
+          {mac:'A6:83:E7:2C:91:0F',name:'推送记录手机',status:'online',interface:'5G'},
+          {mac:'02:00:00:00:00:77',name:'仅推送存在的设备',status:'online'}
+        ]})} : null
+      }
+      if (object === 'file' && method === 'read' && params?.path === '/usr/share/wechatpush/api/device_aliases.list') {
+        output = nameReadable ? {data:'AA:BB:CC:DD:EE:FF 客厅电脑\n'} : null
+      }
       if (object === 'file' && method === 'exec' && params?.command === '/sbin/ip' && params.params?.join(' ') === '-4 neigh show') {
         reads++
         output = {code:0,stdout: output.stdout + (live
@@ -511,6 +524,26 @@ test('QWRT terminal refresh discovers live LAN neighbors without external integr
   await expect.poll(()=>reads).toBeGreaterThan(before)
   await expect(neighbor).toHaveCount(0)
   expect(retiredCalls).toEqual([])
+  const computer = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
+  const phone = page.locator('.terminal-tile').filter({hasText:'A6:83:E7:2C:91:0F'})
+  const count = await page.locator('.terminal-tile').count()
+  installed = true
+  await page.getByRole('button',{name:'刷新当前页面'}).click()
+  await expect(computer).toContainText('客厅电脑')
+  await expect(computer.locator('.v3-client-state')).toHaveText('在线')
+  await expect(computer).toContainText('192.168.100.88')
+  await expect(computer).not.toContainText('10.9.9.9')
+  await expect(phone).toContainText('推送记录手机')
+  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
+  await expect(page.locator('.terminal-tile')).toHaveCount(count)
+  await expect(page.getByText('仅推送存在的设备')).toHaveCount(0)
+  expect(retiredCalls.length).toBeGreaterThan(0)
+  expect(retiredCalls.every(args=>args[1]==='file' && args[2]==='read')).toBe(true)
+  nameReadable = false
+  await page.getByRole('button',{name:'刷新当前页面'}).click()
+  await expect(computer).toContainText('Phone')
+  await expect(computer).not.toContainText('客厅电脑')
+  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
 })
 
 test('multiple saved routers remain on router management at startup', async ({ page }) => {
