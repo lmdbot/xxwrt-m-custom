@@ -156,3 +156,23 @@ export async function probeDevice(address, ignoreTlsErrors = false) {
     return 'offline'
   }
 }
+
+// Upgrade-only cleanup of retired integration secrets. Keep a failed key
+// for retry on the next launch; never clear normal router login credentials.
+export async function purgeRetiredRouterCredentials(routerIds = []) {
+  const prefix = 'xxwrt_xiaomi_address_v1_'
+  const ids = new Set(routerIds)
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(prefix)) ids.add(key.slice(prefix.length))
+    }
+    for (const id of ids) {
+      if (Capacitor.isNativePlatform()) {
+        try { await SecureStorage.remove('xxwrt_xiaomi_password_v1_' + id) }
+        catch (_) { continue }
+      }
+      localStorage.removeItem(prefix + id)
+    }
+  } catch (_) { /* Retry on next start. */ }
+}

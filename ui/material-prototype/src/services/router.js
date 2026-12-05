@@ -1,12 +1,8 @@
 import { macFromDuid, normalizeMac } from './deviceIdentity.js'
-import { parseNeighborTables, neighborEvidence } from './terminalPresence.js'
+import { parseNeighborTables, neighborEvidence, discoverLanNeighbors } from './terminalPresence.js'
 import { recordRpcAudit } from './managementCore.js'
 import { recordRpcTrace } from './labFeatures.js'
 import { formatRouterUptime } from './routerUptime.js'
-import {
-  WECHAT_DEVICE_ALIASES_PATH, parseWechatClientPresence,
-  matchedWechatClient, resolveWechatClientName, preferredWechatOnlineStatus
-} from './wechatClientPresence.js'
 import { extractLuciCookie, describeLuciHttpFailure, isSsrUpgradeEndpoint, ssrLuciReadTimeout } from './luciHttp.js'
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 const RouterTlsHttp = registerPlugin('RouterTlsHttp')
@@ -302,7 +298,7 @@ export class RouterClient {
  * signal, so preserve those entries when the RPC capability is ambiguous.
  */
 export async function readInstalledRouterApps(client) {
-  const configs = ['shadowsocksr', 'wechatpush', 'openclash', 'zerotier',
+  const configs = ['shadowsocksr', 'openclash', 'zerotier',
     'internet-detector', 'luci', 'luci-wol', 'lucky', 'vlmcsd']
   const entries = [
     ...configs.map(config => ['uci', 'get', { config }]),
@@ -312,7 +308,7 @@ export async function readInstalledRouterApps(client) {
     ['luci.internet-detector', 'UIPoll'],
     ['luci.carbon_update', 'status']
   ]
-  const [ssr, wechat, clash, zt, detector, luci, wolConfig, lucky, vlmcsd,
+  const [ssr, clash, zt, detector, luci, wolConfig, lucky, vlmcsd,
     services, wolStat, parental, detectorPoll, carbonStatus] = await client.batch(entries)
   const readable = config => Boolean(config?.values && typeof config.values === 'object' &&
     Object.keys(config.values).length)
@@ -327,7 +323,6 @@ export async function readInstalledRouterApps(client) {
     ssr: readable(ssr) || hasService('shadowsocksr'),
     lucky: readable(lucky) || hasService('lucky'),
     vlmcsd: readable(vlmcsd) || hasService('vlmcsd'),
-    wechatpush: readable(wechat) || hasService('wechatpush'),
     openclash: readable(clash) || hasService('openclash'),
     detector: readable(detector) || hasService('internet-detector') || detectorPoll != null,
     carbon: hasCarbon || carbonStatus != null,
@@ -343,7 +338,6 @@ export async function readInstalledRouterApps(client) {
       key === 'ssr' && ssr == null ||
       key === 'lucky' && lucky == null ||
       key === 'vlmcsd' && vlmcsd == null ||
-      key === 'wechatpush' && wechat == null ||
       key === 'openclash' && clash == null ||
       key === 'zerotier' && zt == null ||
       key === 'detector' && detector == null ||
@@ -535,37 +529,19 @@ const NEIGHBOR_REQUESTS = [
   ['file', 'exec', { command: '/sbin/ip', params: ['-6', 'neigh', 'show'], env: null }]
 ]
 
-/**
- * Prefer the active WeChatPush monitor's online/offline evidence when present.
- * It actively probes devices and can enrich the list using MiWiFi Mesh info.
- * Never use an old cache while the WeChatPush service is stopped.
- */
-// Match WeChatPush live evidence by MAC and apply independently configured
-// device aliases even when the daemon is stopped; stale daemon cache is ignored.
-const parseWechatPushDevices = parseWechatClientPresence
-const monitoredClient = matchedWechatClient
-const preferredClientStatus = preferredWechatOnlineStatus
-
 export async function readClients(client) {
-  const [leases, hints, ipv4Neighbors, ipv6Neighbors, wechatDevices, runningServices, wechatProcd, aliasFile] = await client.batch([
+  const [leases, hints, ipv4Neighbors, ipv6Neighbors, lan] = await client.batch([
     ['luci-rpc', 'getDHCPLeases'],
     ['luci-rpc', 'getHostHints'],
     ...NEIGHBOR_REQUESTS,
-    ['file', 'read', { path: '/tmp/wechatpush/devices.json' }],
-    ['rc', 'list'],
-    ['service', 'list', { name: 'wechatpush' }],
-    ['file', 'read', { path: WECHAT_DEVICE_ALIASES_PATH }]
+    ['network.interface.lan', 'status']
   ])
-  const monitored = parseWechatPushDevices(wechatDevices, runningServices, wechatProcd, aliasFile)
   let neighbors = parseNeighborTables([ipv4Neighbors, ipv6Neighbors])
 
   // Refresh the kernel ARP cache using bounded router-side IPv4 probes.
   // Never infer offline status from missing ICMP responses: devices may block
   // ping while still answering ARP. Read the resulting neighbour states.
-  // When WeChatPush is configured, its device monitor owns presence.
-  // Avoid expensive ping/ARP checks that disagree with the monitor and
-  // needlessly stretch every 15-second terminal refresh.
-  if (!monitored.installed && neighbors.available && Array.isArray(leases?.dhcp_leases)) {
+  if (neighbors.available && Array.isArray(leases?.dhcp_leases)) {
     const ips = [...new Set(leases.dhcp_leases.map(item => item.ipaddr)
       .filter(validIPv4))]
       .filter(ip => neighbors.byIp.get(ip) !== 'online')
@@ -595,17 +571,13 @@ export async function readClients(client) {
     const hint = lookupHint(mac)
     const ip = item.ipaddr || hint.ipaddrs?.[0] || '--'
     const ip6 = hint.ip6addrs?.[0] || ''
-    const monitorDevice = monitoredClient(monitored, mac, ip)
     const evidence = neighborEvidence(neighbors, mac, ip, ip6)
     const qwrtState = evidence.status
-    const state = preferredClientStatus(monitorDevice, qwrtState)
+    const state = qwrtState
     return {
       mac, ip, ip6,
-      name: resolveWechatClientName(monitored, mac, ip, item.hostname || hint.name || ''),
+      name: item.hostname || hint.name || '',
       identityName: item.hostname || hint.name || '',
-      monitorStatus: monitorDevice?.status || '',
-      connectionType: monitorDevice?.connectionType || '',
-      connectionBand: monitorDevice?.band || '',
       expires: item.expires,
       active: Number(item.expires) > 0,
       // Preserve the independent QWRT neighbour result for App roster policy.
@@ -622,18 +594,14 @@ export async function readClients(client) {
     const hint = lookupHint(mac)
     const ip = item.ip6addr || item.address || item.ip6addrs?.[0] || '--'
     const ip4 = hint.ipaddrs?.[0] || ''
-    const monitorDevice = monitoredClient(monitored, mac, ip4)
     const evidence = neighborEvidence(neighbors, mac, ip, ip4)
     const qwrtState = evidence.status
-    const state = preferredClientStatus(monitorDevice, qwrtState)
+    const state = qwrtState
     return {
       ...item,
       mac: mac.toUpperCase(),
-      name: resolveWechatClientName(monitored, mac, ip4, item.hostname || hint.name || ''),
+      name: item.hostname || hint.name || '',
       identityName: item.hostname || hint.name || '',
-      monitorStatus: monitorDevice?.status || '',
-      connectionType: monitorDevice?.connectionType || '',
-      connectionBand: monitorDevice?.band || '',
       ip, ip4,
       // Preserve the independent QWRT neighbour result for App roster policy.
       qwrtOnline: qwrtState === 'online',
@@ -648,14 +616,7 @@ export async function readClients(client) {
     data, ipv6, hints,
     hintsAvailable: Boolean(hints),
     neighborsAvailable: neighbors.available,
-    monitorAvailable: monitored.available,
-    monitorReason: monitored.reason || '',
-    // A readable monitor file takes priority over unreliable procd status.
-    monitorStopped: Boolean(wechatProcd?.wechatpush?.instances && !monitored.running && !monitored.available),
-    wechatInstalled: monitored.installed,
-    wechatRecords: monitored.devices,
-    wechatAliases: [...monitored.aliases.entries()],
-    aliasesAvailable: typeof aliasFile?.data === 'string',
+    neighbors: discoverLanNeighbors(neighbors, [lan?.l3_device, lan?.device], names),
     leasesAvailable: Boolean(leases)
   }
 }
@@ -717,14 +678,11 @@ const MAC_PATTERN = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i
 
 /** Main branch: luci.wol.stat + uci.get(luci-wol) + host hints. */
 export async function readWolDevices(client) {
-  const [stat, config, hints, nics, wechatDevices, services, wechatProcd] = await client.batch([
+  const [stat, config, hints, nics] = await client.batch([
     ['luci.wol', 'stat'],
     ['uci', 'get', { config: 'luci-wol' }],
     ['luci-rpc', 'getHostHints'],
-    ['network.device', 'status'],
-    ['file', 'read', { path: '/tmp/wechatpush/devices.json' }],
-    ['rc', 'list'],
-    ['service', 'list', { name: 'wechatpush' }]
+    ['network.device', 'status']
   ])
   const values = config?.values || {}
   const targets = Object.entries(values)
@@ -742,25 +700,10 @@ export async function readWolDevices(client) {
   const tool = stat?.etherwake ? '/usr/bin/etherwake' : stat?.wakeonlan ? '/usr/bin/wakeonlan' : ''
   const interfaces = Array.isArray(nics) ? nics.map(n => n.name).filter(Boolean)
     : Object.keys(nics || {}).filter(n => n !== 'lo')
-  // Match by MAC, not IP, so a DHCP address change cannot attribute the
-  // wrong WeChatPush display name to another device.
-  const monitor = parseWechatPushDevices(wechatDevices, services, wechatProcd)
-  const known = Object.entries(hints || {}).map(([mac, item]) => {
-    const normalizedMac = normalizeMac(mac).toUpperCase()
-    const monitored = monitor.byMac.get(normalizedMac)
-    return {
-      name: monitored?.name || String(item?.name || '未知设备'),
-      mac: normalizedMac, ip: item?.ipaddrs?.[0] || monitored?.ip || ''
-    }
-  }).filter(item => MAC_PATTERN.test(item.mac))
-  const knownMacs = new Set(known.map(item => item.mac))
-  // Online WeChatPush devices that are not yet present in host hints can be
-  // woken from the same list; never pull stale offline records into it.
-  for (const [mac, device] of monitor.byMac) {
-    if (device.status === 'online' && !knownMacs.has(mac)) {
-      known.push({ name: device.name || '未知设备', mac, ip: device.ip || '' })
-    }
-  }
+  const known = Object.entries(hints || {}).map(([mac, item]) => ({
+    name: String(item?.name || '未知设备'),
+    mac: normalizeMac(mac).toUpperCase(), ip: item?.ipaddrs?.[0] || ''
+  })).filter(item => MAC_PATTERN.test(item.mac))
   const savedMacs = new Set(targets.map(item => item.mac))
   const neighbors = known.filter(item => !savedMacs.has(item.mac))
   return { available, statusKnown, tool, targets, interfaces, known, neighbors }

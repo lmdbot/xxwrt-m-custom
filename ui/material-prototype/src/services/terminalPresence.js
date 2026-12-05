@@ -1,53 +1,21 @@
-/**
- * All client refresh entry points use one status policy.
- *
- * WeChatPush (when installed) is the only authority for its monitored
- * devices. Each poll reads a new router-side snapshot; a failed poll is NOT
- * replaced by a prior app snapshot, including within the old 90s grace.
- * DHCP/ARP/iwinfo may supplement addresses and discovered clients.
- */
-export function reconcileTerminalClientData(current, previous = null) {
-  if (!current) return null
-  // Installation is capability metadata, not cached terminal observations.
-  // Retain that flag if the next RPC has insufficient permissions to detect it.
-  return {
-    ...current,
-    wechatInstalled: Boolean(current.wechatInstalled || previous?.wechatInstalled),
-    wechatRecords: Array.isArray(current.wechatRecords) ? current.wechatRecords : [],
-    wechatAliases: Array.isArray(current.wechatAliases) ? current.wechatAliases : [],
-    monitorAvailable: current.monitorAvailable === true
-  }
+// Current QWRT discovery only; never replay previous observations.
+export function reconcileTerminalClientData(current) {
+  return current || null
 }
 
-export function resolveTerminalPresence({ wechatInstalled, monitored, fallbackOnline, fallbackKnown }) {
-  if (wechatInstalled) {
-    const status = monitored?.status
-    return {
-      online: status === 'online',
-      onlineKnown: status === 'online' || status === 'offline',
-      monitorStatus: status === 'online' || status === 'offline' ? status : ''
-    }
-  }
-  return {
-    online: fallbackOnline === true,
-    onlineKnown: fallbackKnown === true,
-    monitorStatus: ''
-  }
-}
-
-// Only QWRT's current discovery (DHCPv4/DHCPv6/associated Wi-Fi) and
-// WeChatPush's *online* monitor roster may introduce a terminal. Xiaomi
-// inventory and OpenAppFilter never enlarge the device list.
-export function terminalDiscoveryEntries({
-  dhcp4 = [], dhcp6 = [], wireless = [], wechatRecords = []
-} = {}) {
+export function terminalDiscoveryEntries({dhcp4 = [], dhcp6 = [], wireless = [], neighbors = []} = {}) {
   return [
-    ...dhcp4.map(item => ({ item, source: 'dhcp4' })),
-    ...dhcp6.map(item => ({ item, source: 'dhcp6' })),
-    ...wireless.map(item => ({ item, source: 'wireless' })),
-    ...wechatRecords.filter(item => item?.status === 'online')
-      .map(item => ({ item, source: 'wechatpush' }))
+    ...dhcp4.map(item => ({item, source: 'dhcp4'})),
+    ...dhcp6.map(item => ({item, source: 'dhcp6'})),
+    ...wireless.map(item => ({item, source: 'wireless'})),
+    ...neighbors.map(item => ({item, source: 'neighbor'}))
   ]
+}
+
+export function formatTerminalConnectionLabel(item) {
+  if (item?.connectionType === 'wireless') return item.connectionBand || 'Wi-Fi'
+  if (item?.connectionType === 'wired') return 'LAN'
+  return ''
 }
 
 // Kernel NUD states are observations, not proof of application reachability.
@@ -94,7 +62,7 @@ export function parseNeighborTables(responses) {
       const mac = validNeighborMac(candidate) ? candidate : ''
       // A static PERMANENT/NOARP record alone is not liveness evidence.
       const status = ACTIVE_NEIGHBOR_STATES.has(state) ? 'online' : state === 'FAILED' ? 'offline' : 'unknown'
-      const observation = { mac, status, ipv4Stale: !ipv6 && state === 'STALE' }
+      const observation = { mac, ip, device: parts[parts.indexOf('dev') + 1], status, ipv4Stale: !ipv6 && state === 'STALE' }
       append(observationsByIp, ip, observation)
       append(observationsByMac, mac, observation)
     }
@@ -119,31 +87,26 @@ export function neighborEvidence(table, mac, ...addresses) {
   }
 }
 
-/**
- * Explicit priority requested for the terminal screen:
- * 1. WeChatPush online -> online, even if Xiaomi reports offline.
- * 2. Not WeChatPush online AND Xiaomi explicitly offline -> offline.
- * 3. Otherwise, use the QWRT neighbour/association state; unknown remains
- *    unknown. Xiaomi online never authorizes an online status.
- *
- * Only an explicit offline flag in a freshly fetched Xiaomi record can
- * override QWRT. A historical record without such a flag proves nothing.
- */
-export function resolveTerminalRosterPresence({
-  monitored, xiaomiReportedOffline = false,
-  qwrtOnline = false, qwrtOnlineKnown = false,
-  qwrtIpv4Stale = false, confirmedWired = false
-} = {}) {
-  if (monitored?.status === 'online')
-    return { online: true, onlineKnown: true, monitorStatus: 'online' }
-  if (xiaomiReportedOffline === true)
-    return { online: false, onlineKnown: true, monitorStatus: monitored?.status === 'offline' ? 'offline' : '' }
-  // A fresh, explicit wired attachment may support an idle IPv4 neighbour.
-  // Historical or unknown attachment must not turn STALE into online.
-  const idleWired = !qwrtOnlineKnown && qwrtIpv4Stale === true && confirmedWired === true
-  return {
-    online: qwrtOnline === true || idleWired,
-    onlineKnown: qwrtOnlineKnown === true || qwrtOnline === true || idleWired,
-    monitorStatus: monitored?.status === 'offline' ? 'offline' : ''
+// External APs are invisible to iwinfo on the main router. Never infer
+// wired attachment merely from br-lan or a stale ARP record.
+export function resolveTerminalRosterPresence({qwrtOnline = false, qwrtOnlineKnown = false} = {}) {
+  return {online: qwrtOnline === true, onlineKnown: qwrtOnline === true || qwrtOnlineKnown === true}
+}
+
+export function discoverLanNeighbors(table, lanDevices, hints = {}) {
+  const allowed = new Set(lanDevices.filter(Boolean))
+  if (!allowed.size) return []
+  const rows = []
+  for (const [mac, observations] of table.observationsByMac) {
+    if (!validNeighborMac(mac) || (parseInt(mac.slice(0, 2), 16) & 1) || mac === '00:00:00:00:00:00') continue
+    const matches = observations.filter(item => allowed.has(item.device) && item.status === 'online')
+    if (!matches.length) continue
+    const hint = hints[mac] || hints[mac.toLowerCase()] || {}
+    rows.push({mac, ip: matches.find(item => !item.ip.includes(':'))?.ip || '',
+      ip6: matches.find(item => item.ip.includes(':') && !item.ip.startsWith('fe80:'))?.ip ||
+        matches.find(item => item.ip.includes(':'))?.ip || '',
+      name: hint.name || '', qwrtOnline: true, qwrtOnlineKnown: true,
+      online: true, onlineKnown: true, source: 'neighbor'})
   }
+  return rows
 }
