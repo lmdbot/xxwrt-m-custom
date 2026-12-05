@@ -560,6 +560,7 @@ const terminalDevices = computed(() => {
       item.onlineKnown = item.onlineKnown === true || raw.onlineKnown === true
       item.qwrtOnline = item.qwrtOnline === true || raw.qwrtOnline === true
       item.qwrtOnlineKnown = item.qwrtOnlineKnown === true || raw.qwrtOnlineKnown === true
+      item.qwrtIpv4Stale = item.qwrtIpv4Stale === true || raw.qwrtIpv4Stale === true
     }
     item.sources.add(source)
     if (source === 'wireless') {
@@ -619,7 +620,9 @@ const terminalDevices = computed(() => {
       monitored,
       xiaomiReportedOffline: xiaomi?.reportedOffline === true,
       qwrtOnline: item.qwrtOnline === true,
-      qwrtOnlineKnown: item.qwrtOnlineKnown === true
+      qwrtOnlineKnown: item.qwrtOnlineKnown === true,
+      qwrtIpv4Stale: item.qwrtIpv4Stale === true,
+      confirmedWired: !item.wifi && xiaomi?.connectionType === 'wired' && xiaomi?.xiaomiHistoryOnly === false && monitored?.connectionType !== 'wireless'
     })
     const { online, onlineKnown } = presence
     const connectionType = xiaomi?.connectionType || monitored?.connectionType ||
