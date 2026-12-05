@@ -122,12 +122,18 @@ export async function readWirelessStations(client) {
   const devices = names.map(x => typeof x === 'string' ? x : x?.name)
     .filter(x => SAFE_DEVICE.test(String(x))).slice(0, 16)
   const results = await Promise.all(devices.map(async dev => {
-    const status = await client.call('iwinfo', 'assoclist', { device: dev }, true)
-      .catch(() => null)
+    const [status, info] = await Promise.all([
+      client.call('iwinfo', 'assoclist', {device: dev}, true).catch(() => null),
+      client.call('iwinfo', 'info', {device: dev}, true).catch(() => null)
+    ])
+    if (info?.mode && !['master', 'ap', 'access point'].includes(String(info.mode).toLowerCase())) return []
+    const freq = Number(info?.frequency)
+    const band = freq >= 5925 && freq <= 7125 ? '6G' :
+      freq >= 4900 && freq < 5925 ? '5G' : freq >= 2400 && freq <= 2500 ? '2.4G' : ''
     const clients = Array.isArray(status?.results) ? status.results :
       Array.isArray(status?.assoclist) ? status.assoclist : []
     return clients.map(c => ({
-      device: dev,
+      device: dev, band,
       mac: String(c.mac || c.macaddr || '--').toUpperCase(),
       signal: c.signal ?? null,
       rxRate: c.rx?.rate ?? c.rx_rate ?? null,

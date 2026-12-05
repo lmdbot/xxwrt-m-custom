@@ -2,8 +2,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { devices } = require('@playwright/test')
-const ids = 'favorite-editor-open version-details-dialog privacy-dialog selected-client hqos-global-dialog hqos-global-confirm qos-write-confirm device-dialog xiaomi-dialog login-dialog delete-dialog wol-delete-dialog factory-dialog confirm-reboot release-notes-dialog update-dialog cron-editing queued reset-confirmation visible editor-open runtime-target action-dialog output-dialog config-dialog config-save-confirm ssr-component-dialog carbon-upgrade-dialog zt-delete-dialog fw-rule-confirm fw-delete-dialog record-delete service-confirm'.split(' ')
-const tools = ['Lucky','Vlmcsd KMS','ShadowSocksR Plus+','微信推送','OpenClash','Internet Detector','Carbon 主题设置','ZeroTier','防火墙','进程','启动项','路由表','网络唤醒','家长控制','软件包','服务管理','系统定时任务','网络诊断','日志中心','安全分析','操作记录','系统能力识别','配置备份恢复','DNS / DHCP','DDNS 管理']
+const ids = 'favorite-editor-open version-details-dialog privacy-dialog selected-client hqos-global-dialog hqos-global-confirm qos-write-confirm device-dialog login-dialog delete-dialog wol-delete-dialog factory-dialog confirm-reboot release-notes-dialog update-dialog cron-editing queued reset-confirmation visible editor-open runtime-target action-dialog output-dialog config-dialog config-save-confirm ssr-component-dialog carbon-upgrade-dialog zt-delete-dialog fw-rule-confirm fw-delete-dialog record-delete service-confirm'.split(' ')
+const tools = ['Lucky','Vlmcsd KMS','ShadowSocksR Plus+','OpenClash','Internet Detector','Carbon 主题设置','ZeroTier','防火墙','进程','启动项','路由表','网络唤醒','家长控制','软件包','服务管理','系统定时任务','网络诊断','日志中心','安全分析','操作记录','系统能力识别','配置备份恢复','DNS / DHCP','DDNS 管理']
 const folder=path.resolve('dist/miuix-audit')
 async function captureMiuix(page, handler, openApplication) {
   fs.mkdirSync(folder,{recursive:true})

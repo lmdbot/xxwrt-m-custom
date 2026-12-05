@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { deviceTypeIcon } from '../services/deviceIdentity.js'
-import { formatTerminalConnectionLabel } from '../services/xiaomiClientData.js'
+import { formatTerminalConnectionLabel } from '../services/terminalPresence.js'
 
 const props = defineProps({
   item: { type: Object, required: true },
@@ -31,6 +31,7 @@ const sourceLabels = computed(() => {
   if (props.item.sources?.includes('dhcp4')) labels.push('DHCPv4')
   if (props.item.sources?.includes('dhcp6')) labels.push('DHCPv6')
   if (props.item.sources?.includes('wireless') && !connectionLabel.value) labels.push('无线')
+  if (props.item.sources?.includes('neighbor') && !labels.length) labels.push('邻居发现')
   if (props.item.sources?.includes('oaf')) labels.push('应用用户')
   return labels
 })
@@ -82,7 +83,7 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
           :color="item.connectionType === 'wireless' ? 'primary' : 'secondary'"
           :prepend-icon="item.connectionType === 'wireless' ? 'mdi-wifi' : 'mdi-ethernet'"
           class="terminal-tag terminal-tag--connection"
-          :title="item.connectionSource === 'xiaomi' ? '小米路由器记录的当前或历史连接类型；曾接入不代表当前在线' : '连接方式：' + connectionLabel">{{ connectionLabel }}</v-chip>
+          :title="'连接方式：' + connectionLabel">{{ connectionLabel }}</v-chip>
         <v-chip v-if="sourceLabels.length" size="x-small" variant="tonal" color="primary"
           class="terminal-tag terminal-main-source">{{ sourceLabels[0] }}</v-chip>
         <v-chip v-if="item.privateMac" size="x-small" variant="tonal"

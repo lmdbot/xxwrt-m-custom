@@ -262,7 +262,7 @@ html[data-xxwrt-style="miuix"] .xxwrt-v3 :is(.detector-list,.zt-network-card,.zt
   background-color: var(--mx-surface)!important; border-color: var(--mx-divider)!important;
   border-radius: 16px!important; box-shadow: none!important;
 }
-html[data-xxwrt-style="miuix"] .xxwrt-v3 :is(.app-compact-row,.ssr-node-row,.wechat-online-row,.detector-row,.zt-interface-row,.about-version-row,.lab-card-row,.lab-rpc-row,.lab-health-row,.data-row,.cron-row,.compact-filter-row) {
+html[data-xxwrt-style="miuix"] .xxwrt-v3 :is(.app-compact-row,.ssr-node-row,.detector-row,.zt-interface-row,.about-version-row,.lab-card-row,.lab-rpc-row,.lab-health-row,.data-row,.cron-row,.compact-filter-row) {
   border-color: var(--mx-divider)!important; box-shadow: none!important;
 }
 html[data-xxwrt-style="miuix"] .xxwrt-v3 :is(.ssr-status-grid,.firewall-kernel-cards,.lab-icon-grid,.appfilter-check-grid) { gap: 8px; }

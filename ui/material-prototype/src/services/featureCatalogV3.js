@@ -19,7 +19,7 @@ export const V3_DEVICE_FEATURE_IDS = Object.freeze(['parental','wol'])
 export const V3_OVERVIEW_FEATURE_IDS = Object.freeze(['trends'])
 export const V3_TOOL_GROUPS = Object.freeze([
   { id: 'plugins', title: '插件中心', icon: 'mdi-puzzle-outline',
-    ids: ['ssr', 'openclash', 'lucky', 'wechatpush', 'vlmcsd', 'detector', 'carbon'] },
+    ids: ['ssr', 'openclash', 'lucky', 'vlmcsd', 'detector', 'carbon'] },
   { id: 'system', title: '系统管理', icon: 'mdi-cog-outline',
     ids: ['packages', 'services', 'process', 'startup', 'cron'] },
   { id: 'diagnostics', title: '诊断与安全', icon: 'mdi-shield-check-outline',

@@ -13,9 +13,7 @@ import {
 import classicAppIconBase64 from '../assets/icons/xxwrtm-classic.png.b64?raw'
 import openwrtAppIconBase64 from '../assets/icons/openwrt-brand.png.b64?raw'
 import { readLanDhcpStatus } from './services/networkInterfaceConfig.js'
-import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence } from './services/terminalPresence.js'
-import { normalizeXiaomiAddress, formatTerminalConnectionLabel } from './services/xiaomiClientData.js'
-import { readXiaomiAddress, readXiaomiPassword, saveXiaomiConfig, clearXiaomiConfig, fetchXiaomiDevices, resetXiaomiSession } from './services/xiaomiRouter.js'
+import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, formatTerminalConnectionLabel } from './services/terminalPresence.js'
 import { loadPairedRoutes, removePairedRoute, readRouterIdentity, sameRouterIdentity } from './services/labFeatures.js'
 import { describeNavigationMotion, playInterfaceMotion } from './services/motionEngine.js'
 import { VGlass } from '@daisigu/vue-liquid-glass'
@@ -62,7 +60,7 @@ import {
 } from './services/telemetry.js'
 import {
   loadDevices, saveDevices, newDevice, probeDevice, normalizeRouterAlternates,
-  MAX_ROUTER_ALTERNATIVES, storeDevicePassword, fetchDevicePassword, deleteDevicePassword
+  MAX_ROUTER_ALTERNATIVES, storeDevicePassword, fetchDevicePassword, deleteDevicePassword, purgeRetiredRouterCredentials
 } from './services/devices.js'
 import {
   RouterClient, readDashboard, readClients, readServices, readInstalledRouterApps,
@@ -538,11 +536,6 @@ const clientSearch = ref('')
 const terminalSortMode = ref('default')
 const terminalDevices = computed(() => {
   const byMac = new Map()
-  const wechatRecords = clientData.value.wechatRecords || []
-  const wechatByMac = new Map(wechatRecords.map(item => [String(item.mac || '').toUpperCase(), item]))
-  const wechatAliases = new Map(clientData.value.wechatAliases || [])
-  const xiaomiRows = xiaomiSource.value.routerId === selectedDeviceId.value ? xiaomiSource.value.devices : []
-  const xiaomiByMac = new Map(xiaomiRows.map(item => [item.mac, item]))
   const add = (raw, source) => {
     const mac = String(raw.mac || raw.macaddr || '').toUpperCase()
     const key = mac || String(raw.ip || raw.ip6addr || raw.address || raw.name || `${source}:${raw.sourceIndex ?? byMac.size}`)
@@ -560,6 +553,7 @@ const terminalDevices = computed(() => {
       item.onlineKnown = item.onlineKnown === true || raw.onlineKnown === true
       item.qwrtOnline = item.qwrtOnline === true || raw.qwrtOnline === true
       item.qwrtOnlineKnown = item.qwrtOnlineKnown === true || raw.qwrtOnlineKnown === true
+      item.qwrtIpv4Stale = item.qwrtIpv4Stale === true || raw.qwrtIpv4Stale === true
     }
     item.sources.add(source)
     if (source === 'wireless') {
@@ -571,13 +565,12 @@ const terminalDevices = computed(() => {
     }
     return item
   }
-  // Only QWRT discovery and WeChatPush ONLINE observations add rows.
-  // Xiaomi and OpenAppFilter only enrich devices already in that union.
+  // Only current QWRT observations admit rows; OAF only enriches them.
   const candidates = terminalDiscoveryEntries({
     dhcp4: clientData.value.data,
     dhcp6: clientData.value.ipv6,
     wireless: wifiClientData.value.stations,
-    wechatRecords
+    neighbors: clientData.value.neighbors
   })
   for (const { item, source } of candidates) {
     if (source === 'dhcp6') {
@@ -588,9 +581,8 @@ const terminalDevices = computed(() => {
         clientData.value.hints?.[item.mac?.toUpperCase()] || {}
       add({ ...item, name: hint.name || '', ip: hint.ipaddrs?.[0] || '',
         ip6: hint.ip6addrs?.[0] || '', online: true, onlineKnown: true }, 'wireless')
-    } else if (source === 'wechatpush') {
-      add({ ...item, name: item.name || '', online: true,
-        onlineKnown: true, monitorStatus: 'online' }, 'wechatpush')
+    } else if (source === 'neighbor') {
+      add(item, 'neighbor')
     } else {
       add(item, 'dhcp4')
     }
@@ -605,26 +597,14 @@ const terminalDevices = computed(() => {
   })
   return [...byMac.values()].map(item => {
     const mac = String(item.mac || '').toUpperCase()
-    const monitored = wechatByMac.get(mac)
-    const xiaomi = xiaomiByMac.get(mac)
-    if (monitored?.status === 'online') item.sources.add('wechatpush')
-    if (xiaomi) item.sources.add('xiaomi')
-    const alias = wechatAliases.get(mac.toLowerCase()) ||
-      wechatAliases.get(String(item.ip || '').toLowerCase()) || ''
-    // Alias is explicit user configuration. Monitor name is the next best
-    // source, with the DHCP / host hint and device identity as fallbacks.
-    const hostname = alias || monitored?.name || item.name || item.hostname || ''
+    const hostname = item.name || item.hostname || ''
     const identity = identifyDevice(item.identityName || item.name || item.hostname, mac)
-    const presence = resolveTerminalRosterPresence({
-      monitored,
-      xiaomiReportedOffline: xiaomi?.reportedOffline === true,
+    const { online, onlineKnown } = resolveTerminalRosterPresence({
       qwrtOnline: item.qwrtOnline === true,
       qwrtOnlineKnown: item.qwrtOnlineKnown === true
     })
-    const { online, onlineKnown } = presence
-    const connectionType = xiaomi?.connectionType || monitored?.connectionType ||
-      (item.wifi ? 'wireless' : '')
-    const connectionBand = xiaomi?.band || monitored?.band || ''
+    const connectionType = item.wifi ? 'wireless' : ''
+    const connectionBand = item.wifi?.band || ''
     return {
       ...item,
       name: hostname,
@@ -635,11 +615,8 @@ const terminalDevices = computed(() => {
       active: online && connectionType === 'wireless',
       online,
       onlineKnown,
-      monitorStatus: presence.monitorStatus,
       connectionType,
       connectionBand,
-      connectionSource: xiaomi?.connectionType ? 'xiaomi' : (monitored?.connectionType ? 'wechatpush' : ''),
-      xiaomiHistoryOnly: xiaomi?.xiaomiHistoryOnly === true,
       privateMac: identity.privateMac
     }
   })
@@ -798,123 +775,13 @@ const {
     else void refreshDashboard()
   }
 })
-const clientData = ref({ data: [], ipv6: [], wechatRecords: [], wechatAliases: [],
-  wechatInstalled: false, leasesAvailable: false })
-
-const xiaomiSource = ref({ routerId: '', devices: [] })
-const xiaomiAddress = ref(readXiaomiAddress(selectedDeviceId.value))
-const xiaomiDevices = computed(() => xiaomiSource.value.routerId === selectedDeviceId.value
-  ? xiaomiSource.value.devices : [])
-const xiaomiDialog = ref(false)
-const xiaomiForm = reactive({ address: '', password: '', showPassword: false })
-const xiaomiBusy = ref(false)
-const xiaomiError = ref('')
-const xiaomiRequests = new Map()
-const xiaomiLastPoll = new Map()
-
-watch(selectedDeviceId, () => {
-  xiaomiAddress.value = readXiaomiAddress(selectedDeviceId.value)
-  xiaomiBusy.value = false
-  xiaomiSource.value = { routerId: '', devices: [] }
-  xiaomiError.value = ''
-  xiaomiDialog.value = false
-  xiaomiForm.password = ''
-})
-
-function openXiaomiDialog() {
-  xiaomiForm.address = xiaomiAddress.value || ''
-  xiaomiForm.password = ''
-  xiaomiForm.showPassword = false
-  xiaomiError.value = ''
-  xiaomiDialog.value = true
-}
-function closeXiaomiDialog() {
-  if (xiaomiBusy.value) return
-  xiaomiDialog.value = false
-  xiaomiForm.password = ''
-}
-
-async function refreshXiaomiSource({ force = false } = {}) {
-  const routerId = selectedDeviceId.value
-  const address = readXiaomiAddress(routerId)
-  if (!routerId || !address || !connected.value) return
-  if (xiaomiRequests.has(routerId)) return xiaomiRequests.get(routerId)
-  if (!force && Date.now() - (xiaomiLastPoll.get(routerId) || 0) < 15000) return
-  xiaomiLastPoll.set(routerId, Date.now())
-  xiaomiBusy.value = true
-  const job = (async () => {
-    try {
-      const api = client.value
-      const password = await readXiaomiPassword(routerId)
-      const devices = await fetchXiaomiDevices(api, address, password)
-      if (routerId !== selectedDeviceId.value || client.value !== api ||
-          readXiaomiAddress(routerId) !== address) return
-      xiaomiSource.value = { routerId, devices }
-      xiaomiError.value = ''
-    } catch (error) {
-      if (routerId !== selectedDeviceId.value) return
-      // A failed live read never leaves old Xiaomi attachment metadata on screen.
-      xiaomiSource.value = { routerId, devices: [] }
-      xiaomiError.value = '小米设备列表获取失败：' + shortError(error)
-    } finally {
-      if (routerId === selectedDeviceId.value) xiaomiBusy.value = false
-    }
-  })()
-  xiaomiRequests.set(routerId, job)
-  try { return await job } finally {
-    if (xiaomiRequests.get(routerId) === job) xiaomiRequests.delete(routerId)
-  }
-}
-
-async function saveXiaomiSource() {
-  if (xiaomiBusy.value) return
-  const routerId = selectedDeviceId.value
-  const password = xiaomiForm.password
-  xiaomiBusy.value = true
-  xiaomiError.value = ''
-  try {
-    const address = normalizeXiaomiAddress(xiaomiForm.address)
-    // Verify credentials and inventory BEFORE storing a password or enabling polling.
-    const api = client.value
-    const devices = await fetchXiaomiDevices(api, address, password)
-    if (routerId !== selectedDeviceId.value || api !== client.value)
-      throw new Error('QWRT 已切换，请重新配置小米路由器')
-    await saveXiaomiConfig(routerId, address, password)
-    if (routerId !== selectedDeviceId.value) return
-    xiaomiSource.value = { routerId, devices }
-    xiaomiAddress.value = address
-    xiaomiLastPoll.set(routerId, Date.now())
-    xiaomiDialog.value = false
-  } catch (error) {
-    xiaomiError.value = shortError(error)
-  } finally {
-    xiaomiForm.password = ''
-    if (routerId === selectedDeviceId.value) xiaomiBusy.value = false
-  }
-}
-
-async function deleteXiaomiSource() {
-  if (xiaomiBusy.value || !selectedDeviceId.value) return
-  xiaomiBusy.value = true
-  try {
-    await clearXiaomiConfig(selectedDeviceId.value)
-    resetXiaomiSession(client.value)
-    xiaomiAddress.value = ''
-    xiaomiSource.value = { routerId: selectedDeviceId.value, devices: [] }
-    xiaomiError.value = ''
-    xiaomiDialog.value = false
-    xiaomiForm.password = ''
-  } catch (error) {
-    xiaomiError.value = shortError(error)
-  } finally { xiaomiBusy.value = false }
-}
+const clientData = ref({data: [], ipv6: [], neighbors: [], leasesAvailable: false})
 
 // In-memory, session-scoped data: never persist LAN client identities or
 // password-bearing RPC sessions into localStorage.
 const routerPreloadCache = new Map()
 const ROUTER_PREFETCH_FRESH_MS = 45000
-const emptyClientData = () => ({ data: [], ipv6: [], wechatRecords: [], wechatAliases: [],
-  wechatInstalled: false, leasesAvailable: false })
+const emptyClientData = () => ({ data: [], ipv6: [], neighbors: [], leasesAvailable: false })
 const emptyWirelessData = () => ({ available: false, stations: [] })
 const emptyAppFilterUsers = () => ({ available: false, users: [] })
 
@@ -995,7 +862,6 @@ async function preloadRouterExtras(id, api) {
   return pending
 }
 async function preloadRouterClients(id, api, { force = false } = {}) {
-  if (id === selectedDeviceId.value) void refreshXiaomiSource({ force })
   const entry = routerPreloadEntry(id, api)
   if (!entry) return
   if (entry.clientsPromise) {
@@ -1005,9 +871,7 @@ async function preloadRouterClients(id, api, { force = false } = {}) {
     if (!force || routerPreloadCache.get(id) !== entry || !api.session) return
     return preloadRouterClients(id, api, { force: true })
   }
-  // A detected WeChatPush installation always requires a new router-side
-  // monitor file read. Do not reuse the 45-second app prefetch snapshot.
-  if (!force && !entry.clientData?.wechatInstalled &&
+  if (!force &&
       entry.clientsAt && Date.now() - entry.clientsAt < ROUTER_PREFETCH_FRESH_MS) {
     applyRouterClients(id, api, entry)
     return
@@ -1020,13 +884,7 @@ async function preloadRouterClients(id, api, { force = false } = {}) {
     if (leases.status === 'fulfilled') {
       entry.clientData = reconcileTerminalClientData(leases.value, entry.clientData)
     } else {
-      // A failed current QWRT discovery is NOT permission to replay an older
-      // device list. Preserve installation metadata, never cached clients.
-      entry.clientData = {
-        ...emptyClientData(),
-        wechatInstalled: Boolean(entry.clientData?.wechatInstalled),
-        monitorAvailable: false, monitorReason: '本轮终端数据 RPC 请求失败'
-      }
+      entry.clientData = emptyClientData()
     }
     // A failed optional Wi-Fi/OAF poll likewise must not keep its previous
     // candidate roster alive as if QWRT had detected it this round.
@@ -1062,12 +920,7 @@ const terminalCategories = computed(() => [
   { value: 'dhcp4', label: 'DHCPv4', count: clientData.value.data.length, icon: 'mdi-laptop' },
   { value: 'dhcp6', label: 'DHCPv6', count: clientData.value.ipv6.length, icon: 'mdi-ip-network' },
   { value: 'wireless', label: '无线终端', count: terminalDevices.value.filter(item => item.connectionType === 'wireless').length, icon: 'mdi-wifi' },
-  ...(xiaomiAddress.value ? [{ value: 'xiaomi', label: '小米记录',
-    count: terminalDevices.value.filter(item => item.sources.includes('xiaomi')).length, icon: 'mdi-router-wireless' }] : []),
-  ...(clientData.value.wechatInstalled ? [{
-    value: 'wechatpush', label: '微信推送', count: terminalDevices.value.filter(item => item.sources.includes('wechatpush')).length,
-    icon: 'mdi-message-badge-outline'
-  }] : []),
+  { value: 'neighbor', label: '邻居发现', count: terminalDevices.value.filter(item => item.sources.includes('neighbor')).length, icon: 'mdi-lan' },
   { value: 'oaf', label: '应用用户', count: terminalDevices.value.filter(item => item.sources.includes('oaf')).length, icon: 'mdi-account-group-outline' }
 ])
 const diskData = ref({ available: false, partitions: [], primary: null, temporary: null })
@@ -1271,7 +1124,7 @@ const advancedToolIds = ['ddns', 'cron', 'capabilities', 'audit', 'trends', 'sec
 const installedRouterApps = shallowRef(null)
 const installedRouterAppsLoading = ref(false)
 let installedRouterAppsRequest = 0
-const routerAppToolIds = ['ssr', 'wechatpush', 'openclash', 'detector', 'carbon', 'zerotier', 'firewall']
+const routerAppToolIds = ['ssr', 'openclash', 'detector', 'carbon', 'zerotier', 'firewall']
 const toolLoading = ref(false)
 const legacyLoadStatus = reactive({ process: 'idle', startup: 'idle', routes: 'idle' })
 const legacyLoadError = ref('')
@@ -1355,7 +1208,6 @@ const legacyTools = [
   { id: 'ssr', title: 'ShadowSocksR Plus+', subtitle: '代理节点与服务管理', icon: 'mdi-rocket-launch-outline' },
   { id: 'lucky', title: 'Lucky', subtitle: '运行状态、访问规则与备份维护', icon: 'mdi-clover' },
   { id: 'vlmcsd', title: 'Vlmcsd KMS', subtitle: '服务开关、自动激活与配置文件', icon: 'mdi-server-network' },
-  { id: 'wechatpush', title: '微信推送', subtitle: '通知渠道与推送配置', icon: 'mdi-message-badge-outline' },
   { id: 'openclash', title: 'OpenClash', subtitle: '代理模式与运行控制', icon: 'mdi-cloud-sync-outline' },
   { id: 'detector', title: 'Internet Detector', subtitle: '联网监测状态', icon: 'mdi-web-check' },
   { id: 'carbon', title: 'Carbon 主题设置', subtitle: 'LuCI 主题与在线更新', icon: 'mdi-palette-outline' },
@@ -1897,7 +1749,6 @@ async function handleBack() {
   if (factoryBusy.value || connecting.value || actionBusy.value) return 'busy'
   // Consume transient menus and dialogs before changing any page or router.
   if (terminalDisplayMenuOpen.value) { terminalDisplayMenuOpen.value = false; return 'dialog' }
-  if (xiaomiDialog.value) { if (xiaomiBusy.value) return 'busy'; closeXiaomiDialog(); return 'dialog' }
   if (updateDialog.value) {
     if (downloadBusy.value) return 'busy'
     updateDialog.value = false
@@ -2239,8 +2090,6 @@ async function confirmDeleteDevice() {
   sessions.get(id)?.logout()
   sessions.delete(id)
   try { await deleteDevicePassword(id) } catch (e) { listError.value = '删除本地密码失败：' + shortError(e) }
-  resetXiaomiSession(sessions.get(id))
-  try { await clearXiaomiConfig(id) } catch (e) { listError.value = '删除小米路由器凭据失败：' + shortError(e) }
   devices.value = saveDevices(devices.value.filter(d => d.id !== id))
   delete deviceStatuses[id]
   delete deviceSummaries[id]
@@ -2806,6 +2655,7 @@ async function rebootRouter() {
 }
 
 onMounted(() => {
+  void purgeRetiredRouterCredentials(devices.value.map(item => item.id))
   updateWaterPageVisibility()
   document.addEventListener('visibilitychange', updateWaterPageVisibility)
   localizationController = mountLocalization(document.body, appLocale.value)
@@ -3489,28 +3339,6 @@ onUnmounted(() => {
 
           <template v-if="activeTab === 'clients'">
             <div class="terminal-screen" aria-label="终端设备">
-              <v-alert v-if="clientData.wechatInstalled && clientData.monitorAvailable !== true"
-                class="mb-3" type="warning" variant="tonal" density="compact" role="status">
-                微信推送实时终端数据不可用：{{ clientData.monitorReason || '本轮未能获取有效设备状态' }}。
-                微信推送在线记录暂不可用；仅按 QWRT 本轮检测和小米明确离线证据判断，其余状态可能无法判定。
-              </v-alert>
-
-              <div class="v3-xiaomi-source">
-                <div class="v3-xiaomi-source-label">
-                  <v-icon icon="mdi-router-wireless" size="22" color="primary"/>
-                  <div><strong>小米路由器</strong>
-                    <small>{{ xiaomiAddress ? '已配置 · 连接类型与离线证据参考' : '配置 IP 和密码，识别 2.4G / 5G / LAN' }}</small>
-                  </div>
-                </div>
-                <div class="v3-xiaomi-source-actions">
-                  <v-btn v-if="xiaomiAddress" icon="mdi-refresh" variant="text" size="small"
-                    :loading="xiaomiBusy" aria-label="刷新小米设备" @click="refreshXiaomiSource({ force: true })"/>
-                  <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-cog-outline"
-                    @click="openXiaomiDialog">{{ xiaomiAddress ? '设置' : '配置' }}</v-btn>
-                </div>
-              </div>
-              <v-alert v-if="xiaomiError" class="mb-3" type="warning" variant="tonal"
-                density="compact" role="status">{{ xiaomiError }}</v-alert>
               <div class="v3-terminal-status" role="group" aria-label="终端在线状态筛选">
                 <button v-for="option in [
                   { id: 'all', label: '全部', count: terminalDevices.length },
@@ -3585,7 +3413,7 @@ onUnmounted(() => {
                 :text="terminalView === 'dhcp4' && !clientData.leasesAvailable
                   ? '无法读取 DHCP 租约，请检查 luci-rpc.getDHCPLeases 权限'
                   : '没有对应来源的记录；租约不等于在线状态'"/>
-              <p class="v3-client-evidence">列表仅包含 QWRT 本轮发现的终端和微信推送在线设备；小米记录只补充接入类型及明确的离线证据，不单独增加设备。微信推送在线优先；未报在线且小米明确离线时判离线；其余按 QWRT 检测状态，不沿用旧的在线缓存。</p>
+              <p class="v3-client-evidence">终端由 QWRT 本轮 DHCP、局域网 ARP/NDP 与无线关联发现；租约和历史地址不代表在线，证据不足时不判在线。外置 AP 接入类型可能不可见。</p>
             </div>
             <div class="v3-section-label v3-device-actions-heading">设备管理</div>
             <div class="v3-inline-links v3-device-actions" role="group" aria-label="终端管理工具">
@@ -4399,39 +4227,6 @@ onUnmounted(() => {
             :append-icon="deviceEditorStep === 1 ? 'mdi-arrow-right' : undefined">
             {{ deviceEditorStep === 1 ? '继续' : '保存设备' }}
           </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="xiaomiDialog" max-width="440" :persistent="xiaomiBusy"
-      aria-label="小米路由器接入信息配置" class="mx-dialog-form mx-dialog-xiaomi-dialog">
-      <v-card rounded="xl" class="pa-2">
-        <v-card-title class="d-flex align-center ga-2"><v-icon icon="mdi-router-wireless" color="primary"/>小米路由器</v-card-title>
-        <v-card-subtitle>通过 QWRT 读取小米设备，补充 2.4G、5G 和 LAN 接入类型</v-card-subtitle>
-        <v-card-text>
-          <v-text-field v-model="xiaomiForm.address" label="路由器局域网 IP"
-            placeholder="192.168.100.2" variant="outlined" density="comfortable"
-            prepend-inner-icon="mdi-ip-network-outline" autocomplete="off" :disabled="xiaomiBusy"/>
-          <v-text-field v-model="xiaomiForm.password" label="管理密码"
-            :type="xiaomiForm.showPassword ? 'text' : 'password'" variant="outlined"
-            density="comfortable" prepend-inner-icon="mdi-lock-outline"
-            :append-inner-icon="xiaomiForm.showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-            autocomplete="new-password" :disabled="xiaomiBusy"
-            @click:append-inner="xiaomiForm.showPassword = !xiaomiForm.showPassword"/>
-          <p class="text-caption text-medium-emphasis">
-            密码加密存放在 Android 设备中，QWRT 只转发加密登录摘要。
-            由 QWRT 访问小米路由器，小米接入信息不参与终端在线判断。
-          </p>
-          <v-alert v-if="xiaomiError" density="compact" variant="tonal" type="warning"
-            class="mt-2">{{ xiaomiError }}</v-alert>
-        </v-card-text>
-        <v-card-actions>
-          <v-btn v-if="xiaomiAddress" color="error" variant="text" :disabled="xiaomiBusy"
-            @click="deleteXiaomiSource">移除配置</v-btn>
-          <v-spacer/>
-          <v-btn variant="text" :disabled="xiaomiBusy" @click="closeXiaomiDialog">取消</v-btn>
-          <v-btn color="primary" variant="flat" :loading="xiaomiBusy"
-            @click="saveXiaomiSource">验证并保存</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
