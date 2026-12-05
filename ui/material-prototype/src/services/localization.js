@@ -78,7 +78,7 @@ const ENGLISH = Object.freeze({
   '秒': 'sec', '分钟': 'min', '小时': 'hr', '天': 'days',
   '添加成功': 'Added successfully', '保存成功': 'Saved successfully',
   '操作成功': 'Operation completed', '读取失败': 'Failed to load',
-  '网络唤醒': 'Wake on LAN', '微信推送': 'WeChat Push',
+  '网络唤醒': 'Wake on LAN',
   '未知': 'Unknown', '待确认': 'Unconfirmed', '运行中': 'Running',
   '未运行': 'Not running', '正常': 'Healthy', '未连接': 'Disconnected',
   '状态': 'Status', '功能': 'Features', '更多': 'More',

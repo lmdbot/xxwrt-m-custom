@@ -4,12 +4,6 @@ import { shortError } from '../services/router.js'
 import {
   isZeroTierInterfaceName, buildZeroTierInterface, formatZeroTierBytes
 } from '../services/zeroTierInterfaces.js'
-import { formatWechatOnlineTime } from '../services/wechatOnlineTime.js'
-import {
-  WECHAT_DEVICE_ALIASES_PATH, canonicalAliasTarget, normalizeAliasText,
-  readDeviceAliasEntries, findDeviceAlias, putDeviceAlias,
-  deleteDeviceAlias, validateDeviceAliasText
-} from '../services/wechatDeviceAliases.js'
 import { CapacitorHttp } from '@capacitor/core'
 import AdvancedManagementPanel from './AdvancedManagementPanel.vue'
 import { assertCleanUci } from '../services/managementCore.js'
@@ -25,14 +19,14 @@ const floatingNoticeOpen = ref(false)
 const operationWaiting = computed(() => busy.value || ssrProbeBusy.value ||
   ssrComponentBusy.value || carbonChecking.value || manualRefreshing.value)
 const floatingNoticeText = computed(() => error.value || warning.value ||
-  wechatDevicesError.value || wechatDiyError.value || wechatAliasesError.value || notice.value ||
+  notice.value ||
   (manualRefreshing.value ? '正在刷新路由器数据…'
     : ssrProbeBusy.value ? '正在通过 QWRT 探测节点…'
     : ssrComponentBusy.value ? '正在读取 SSR 组件版本或执行更新…'
     : carbonChecking.value ? (carbonCheckText.value || '正在检查 Carbon 更新…')
     : busy.value ? '正在提交配置，请稍候…' : ''))
 const floatingNoticeColor = computed(() => error.value ? 'error' :
-  warning.value || wechatDevicesError.value || wechatDiyError.value || wechatAliasesError.value
+  warning.value
     ? 'warning' : notice.value ? 'success' : 'primary')
 function dismissFloatingNotice() {
   if (operationWaiting.value) return
@@ -40,9 +34,6 @@ function dismissFloatingNotice() {
   error.value = ''
   warning.value = ''
   notice.value = ''
-  wechatDevicesError.value = ''
-  wechatDiyError.value = ''
-  wechatAliasesError.value = ''
 }
 const ssrTab = ref('nodes')
 const ssrProbeBusy = ref(false)
@@ -68,87 +59,9 @@ const carbonChecking = ref(false)
 const carbonCheckText = ref('')
 const ssr = ref({ available: false, section: '', global: {}, nodes: [], service: null })
 const ssrNode = ref('nil')
-const wechat = ref({ available: false, section: '', service: null })
-const DIY_FILE = '/usr/share/wechatpush/api/diy.json'
-const DEVICES_FILE = '/tmp/wechatpush/devices.json'
-const wechatTab = ref('settings')
-const wechatDevices = ref([])
-const wechatDevicesAvailable = ref(false)
-const wechatDevicesError = ref('')
-const wechatDiy = ref('')
-const wechatDiyOriginal = ref('')
-const wechatDiyError = ref('')
-const wechatDiyLoaded = ref(false)
-const wechatDiyDirty = computed(() => wechatDiyLoaded.value && wechatDiy.value !== wechatDiyOriginal.value)
-const wechatAliasesText = ref('')
-const wechatAliasesOriginal = ref('')
-const wechatAliasesLoaded = ref(false)
-const wechatAliasesLoading = ref(false)
-const wechatAliasesError = ref('')
 watch([floatingNoticeText, operationWaiting], () => {
   floatingNoticeOpen.value = Boolean(floatingNoticeText.value)
 })
-const wechatAliasTarget = ref('')
-const wechatAliasName = ref('')
-const wechatAliasesDirty = computed(() => wechatAliasesLoaded.value &&
-  wechatAliasesText.value !== wechatAliasesOriginal.value)
-const wechatAliasEntries = computed(() => readDeviceAliasEntries(wechatAliasesText.value))
-const wechatForm = reactive({
-  enable: '0', jsonpath: '', sleeptime: '60', device_name: '', debuglevel: '0',
-  reset_regularly: '0', prefer_client_page: '1', passive_mode: '0',
-  up_timeout: '2', down_timeout: '10', timeout_retry_count: '2', thread_num: '3',
-  only_timeout_push: '0', miwifi_ip: '', miwifi_password: '',
-  crontab_mode: '', crontab_interval_time: '', do_not_disturb_mode: '',
-  sckey: '', sc3key: '', sc3uid: '', sc3tags: '', pushplus_token: '',
-  wxpusher_apptoken: '', wxpusher_uids: '', wxpusher_topicIds: '', wpush_apikey: '',
-  tg_token: '', tg_chat_id: '', tg_thread_id: '', tg_api_server: '', 
-  corpid: '', userid: '', agentid: '', corpsecret: '', proxy_address: ''
-})
-const wechatMulti = reactive({
-  device_notification: [], cpu_notification: [], login_notification: [],
-  lite_enable: [], send_notification: [], device_info_helper: []
-})
-const wechatMultiOptions = {
-  device_notification: [{ value: 'online', title: '设备上线通知' }, { value: 'offline', title: '设备离线通知' }],
-  cpu_notification: [{ value: 'load', title: 'CPU 负载告警' }, { value: 'temp', title: '温度告警' }],
-  login_notification: [
-    { value: 'web_logged', title: '网页登录提醒' }, { value: 'ssh_logged', title: 'SSH 登录提醒' },
-    { value: 'web_login_failed', title: '网页登录失败提醒' },
-    { value: 'ssh_login_failed', title: 'SSH 登录失败提醒' }
-  ],
-  lite_enable: [
-    { value: 'device', title: '精简设备列表' }, { value: 'nowtime', title: '精简时间' },
-    { value: 'content', title: '仅推送标题' }
-  ],
-  send_notification: [
-    { value: 'router_status', title: '系统运行状态' }, { value: 'router_temp', title: '路由器温度' },
-    { value: 'wan_info', title: 'WAN 信息' }, { value: 'client_list', title: '在线终端列表' }
-  ]
-}
-const wechatDevicesShown = computed(() => wechatDevices.value
-  .filter(item => item.status === 'online' || item.status === 'unknown')
-  .sort((a, b) => String(a.ip || '').localeCompare(String(b.ip || ''), undefined, { numeric: true })))
-const wechatOnlineCount = computed(() => wechatDevicesShown.value.filter(d => d.status === 'online').length)
-const wechatDeviceSearch = ref('')
-const filteredWechatDevices = computed(() => {
-  const keyword = String(wechatDeviceSearch.value || '').trim().toLowerCase()
-  if (!keyword) return wechatDevicesShown.value
-  return wechatDevicesShown.value.filter(item => [
-    item.name, item.ip, item.mac, item.interface, item.parent
-  ].some(v => String(v || '').toLowerCase().includes(keyword)))
-})
-function multiValues(raw) {
-  const values = Array.isArray(raw) ? raw : String(raw || '').split(/[\s,]+/)
-  return [...new Set(values.map(value => String(value).trim()).filter(Boolean))]
-}
-function toggleWechatMulti(key, value, enabled) {
-  const current = new Set(wechatMulti[key] || [])
-  if (enabled) current.add(value)
-  else current.delete(value)
-  wechatMulti[key] = [...current]
-}
-const wechatMiwifiEnabled = computed(() => wechatMulti.device_info_helper.includes('miwifi_info'))
-function toggleWechatMiwifi(enabled) { toggleWechatMulti('device_info_helper', 'miwifi_info', enabled) }
 const openclash = ref({ available: false, section: '', config: {}, service: null })
 const oc = reactive({ enable: '0', en_mode: 'fake-ip', proxy_mode: 'rule', ipv6_enable: '0', enable_udp_proxy: '1', router_self_proxy: '1' })
 const detector = ref({ available: false, instances: [], service: null })
@@ -181,41 +94,6 @@ const fwDelete = ref(null), fwDeleteDialog = ref(false)
 const pf = reactive({ name: '', srcPort: '', destIp: '', destPort: '', proto: 'tcp' })
 const carbonUpgradeDialog = ref(false)
 
-const providers = [
-  { title: '关闭推送', value: '' },
-  { title: 'Server酱', value: '/usr/share/wechatpush/api/serverchan.json' },
-  { title: 'Server酱 3', value: '/usr/share/wechatpush/api/serverchan3.json' },
-  { title: '企业微信 Markdown', value: '/usr/share/wechatpush/api/qywx_markdown.json' },
-  { title: 'WxPusher', value: '/usr/share/wechatpush/api/wxpusher.json' },
-  { title: 'PushPlus', value: '/usr/share/wechatpush/api/pushplus.json' },
-  { title: 'WPUSH', value: '/usr/share/wechatpush/api/wpush.json' },
-  { title: 'Telegram', value: '/usr/share/wechatpush/api/telegram.json' },
-  { title: '企业微信图文', value: '/usr/share/wechatpush/api/qywx_mpnews.json' },
-  { title: '邮件 msmtp', value: '/usr/share/wechatpush/api/msmtp.json' },
-  { title: 'DIY 自定义推送', value: DIY_FILE }
-]
-const wechatProviderItems = computed(() => providers.some(x => x.value === wechatForm.jsonpath)
-  ? providers : [...providers, { title: '其他现有渠道', value: wechatForm.jsonpath }])
-const providerFields = computed(() => ({
-  '/usr/share/wechatpush/api/serverchan.json': ['sckey'],
-  '/usr/share/wechatpush/api/serverchan3.json': ['sc3key', 'sc3uid', 'sc3tags'],
-  '/usr/share/wechatpush/api/qywx_markdown.json': ['corpid', 'userid', 'agentid', 'corpsecret', 'proxy_address'],
-  '/usr/share/wechatpush/api/qywx_mpnews.json': ['corpid', 'userid', 'agentid', 'corpsecret'],
-  '/usr/share/wechatpush/api/wxpusher.json': ['wxpusher_apptoken', 'wxpusher_uids', 'wxpusher_topicIds'],
-  '/usr/share/wechatpush/api/pushplus.json': ['pushplus_token'],
-  '/usr/share/wechatpush/api/wpush.json': ['wpush_apikey'],
-  '/usr/share/wechatpush/api/telegram.json': ['tg_token', 'tg_chat_id', 'tg_thread_id', 'tg_api_server'],
-  '/usr/share/wechatpush/api/msmtp.json': ['proxy_address']
-}[wechatForm.jsonpath] || []))
-const providerLabels = {
-  sckey: 'Server酱 SendKey', sc3key: 'Server酱 3 SendKey', sc3uid: 'Server酱 3 UID',
-  corpid: '企业 ID', userid: '接收用户（@all 表示全部）', agentid: '应用 AgentID', corpsecret: '企业微信 Secret',
-  sc3tags: 'Server酱 3 标签', wxpusher_topicIds: 'WxPusher 群发 Topic IDs',
-  tg_thread_id: 'Telegram 话题 ID', tg_api_server: 'Telegram API 服务地址', proxy_address: '代理服务器地址',
-  wxpusher_apptoken: 'WxPusher AppToken', wxpusher_uids: 'WxPusher 用户 UID',
-  pushplus_token: 'PushPlus Token', wpush_apikey: 'WPUSH API Key', tg_token: 'Telegram Bot Token', tg_chat_id: 'Telegram Chat ID'
-}
-const secretKey = key => /key|token|secret/i.test(key)
 const statusText = item => {
   if (!item) return '运行状态待确认'
   if (item.running === true) return '运行中'
@@ -259,7 +137,7 @@ async function delUci(config, section) {
 }
 async function services() { return props.client.call('rc', 'list', {}, true) }
 const servicePaths = {
-  ssr: '/etc/init.d/shadowsocksr', wechat: '/etc/init.d/wechatpush',
+  ssr: '/etc/init.d/shadowsocksr',
   openclash: '/etc/init.d/openclash', detector: '/etc/init.d/internet-detector',
   zerotier: '/etc/init.d/zerotier', firewall: '/etc/init.d/firewall'
 }
@@ -584,193 +462,6 @@ async function upgradeSsrComponent() {
   finally { ssrComponentBusy.value = false }
 }
 watch(ssrComponent, () => { ssrComponentResult.value = null; ssrComponentChecked.value = false })
-
-async function loadWechat() {
-  const [cfg, rc, detail] = await Promise.all([
-    getUci('wechatpush'), services(), props.client.call('service', 'list', { name: 'wechatpush' }, true)
-  ])
-  const section = sectionOf(sections(cfg), 'config', 'wechatpush'), o = section?.options || {}
-  wechat.value = {
-    available: !!section, section: section?.id || '',
-    service: { ...(rc?.wechatpush || {}), running: !!detail?.wechatpush?.instances?.instance1?.running || !!rc?.wechatpush?.running }
-  }
-  for (const key of Object.keys(wechatForm)) {
-    const fallback = { sleeptime: '60', prefer_client_page: '1', up_timeout: '2',
-      down_timeout: '10', timeout_retry_count: '2', thread_num: '3' }[key] || ''
-    wechatForm[key] = String(o[key] ?? fallback)
-  }
-  for (const key of Object.keys(wechatMulti)) wechatMulti[key] = multiValues(o[key])
-  if (wechatTab.value === 'online') await loadWechatDevices()
-  if (wechatTab.value === 'aliases' && !wechatAliasesDirty.value) await loadWechatAliases()
-  if (wechatForm.jsonpath === DIY_FILE && !wechatDiyDirty.value) await loadWechatDiy()
-}
-async function loadWechatDevices() {
-  wechatDevicesError.value = ''
-  const result = await props.client.call('file', 'read', { path: DEVICES_FILE }, true)
-  if (typeof result?.data !== 'string') {
-    wechatDevicesAvailable.value = false
-    wechatDevices.value = []
-    wechatDevicesError.value = '无法读取微信推送设备缓存。请先确认插件服务已运行，并允许读取 /tmp/wechatpush/devices.json。'
-    return
-  }
-  try {
-    const parsed = JSON.parse(result.data)
-    if (!Array.isArray(parsed.devices)) throw new Error('缺少 devices 数组')
-    wechatDevices.value = parsed.devices.slice(0, 512).map(item => ({
-      name: String(item.name || '未知设备'), ip: String(item.ip || '--'),
-      mac: String(item.mac || '--'), status: String(item.status || 'unknown'),
-      interface: String(item.type || item.interface || 'LAN'),
-      parent: String(item.parent || ''), uptime: String(item.uptime ?? '')
-    }))
-    wechatDevicesAvailable.value = true
-  } catch (_) {
-    wechatDevicesAvailable.value = false
-    wechatDevices.value = []
-    wechatDevicesError.value = '微信推送设备缓存不是有效的 devices.json 格式'
-  }
-}
-
-async function loadWechatAliases() {
-  if (wechatAliasesLoading.value || wechatAliasesDirty.value) return
-  wechatAliasesLoading.value = true
-  wechatAliasesError.value = ''
-  try {
-    const result = await props.client.call('file', 'read', { path: WECHAT_DEVICE_ALIASES_PATH }, true)
-    if (typeof result?.data !== 'string') {
-      wechatAliasesLoaded.value = false
-      wechatAliasesError.value = '无法读取设备别名文件，请检查微信推送插件和 QWRT 文件读取权限。'
-      return
-    }
-    wechatAliasesText.value = normalizeAliasText(result.data)
-    wechatAliasesOriginal.value = wechatAliasesText.value
-    wechatAliasesLoaded.value = true
-  } catch (e) {
-    wechatAliasesLoaded.value = false
-    wechatAliasesError.value = shortError(e)
-  } finally { wechatAliasesLoading.value = false }
-}
-function editWechatAlias(entry) {
-  wechatAliasTarget.value = entry.target
-  wechatAliasName.value = entry.alias
-  wechatAliasesError.value = ''
-}
-function stageWechatAlias() {
-  if (!wechatAliasesLoaded.value) return
-  wechatAliasesError.value = ''
-  try {
-    wechatAliasesText.value = putDeviceAlias(wechatAliasesText.value, wechatAliasTarget.value, wechatAliasName.value)
-    wechatAliasTarget.value = ''
-    wechatAliasName.value = ''
-    notice.value = '别名已加入待保存列表，请点击“保存设备别名”写入路由器。'
-  } catch (e) { wechatAliasesError.value = shortError(e) }
-}
-function removeWechatAlias(entry) {
-  if (!wechatAliasesLoaded.value) return
-  wechatAliasesText.value = deleteDeviceAlias(wechatAliasesText.value, entry.target)
-  wechatAliasesError.value = ''
-  notice.value = '已从待保存列表移除，点击“保存设备别名”后生效。'
-}
-function discardWechatAliases() {
-  wechatAliasesText.value = wechatAliasesOriginal.value
-  wechatAliasesError.value = ''
-}
-async function openWechatAliasFromDevice(item) {
-  const target = canonicalAliasTarget(item.mac) || canonicalAliasTarget(item.ip)
-  if (!target) return
-  if (!wechatAliasesLoaded.value) await loadWechatAliases()
-  wechatTab.value = 'aliases'
-  if (!wechatAliasesLoaded.value) return
-  wechatAliasTarget.value = target
-  wechatAliasName.value = findDeviceAlias(wechatAliasesText.value, target)
-}
-async function saveWechatAliases() {
-  if (!wechatAliasesLoaded.value || !wechatAliasesDirty.value) return
-  await run(async () => {
-    const content = validateDeviceAliasText(wechatAliasesText.value)
-    const latest = await props.client.call('file', 'read', { path: WECHAT_DEVICE_ALIASES_PATH }, true)
-    if (typeof latest?.data !== 'string') throw new Error('无法核验设备别名原文件，已取消保存')
-    if (normalizeAliasText(latest.data) !== wechatAliasesOriginal.value) {
-      throw new Error('设备别名已在其他页面修改，请核对后重新读取，避免覆盖')
-    }
-    await props.client.call('file', 'write', { path: WECHAT_DEVICE_ALIASES_PATH, data: content })
-    wechatAliasesText.value = content
-    wechatAliasesOriginal.value = content
-    wechatAliasesError.value = ''
-  }, '设备别名已写入微信推送插件，无需重启服务', false)
-}
-async function loadWechatDiy() {
-  wechatDiyError.value = ''
-  const result = await props.client.call('file', 'read', { path: DIY_FILE }, true)
-  if (typeof result?.data !== 'string') {
-    wechatDiyLoaded.value = false
-    wechatDiyError.value = '无法读取 DIY 配置文件，请检查 luci-app-wechatpush 文件读取权限'
-    return
-  }
-  wechatDiy.value = result.data
-  wechatDiyOriginal.value = result.data
-  wechatDiyLoaded.value = true
-}
-async function saveWechatDiy() {
-  await run(async () => {
-    if (!wechatDiyLoaded.value) throw new Error('DIY 文件未成功读取，禁止覆盖')
-    if (wechatDiy.value.length > 65536) throw new Error('DIY 文件不能超过 64 KB')
-    let parsed
-    try { parsed = JSON.parse(wechatDiy.value) } catch (e) { throw new Error('JSON 格式无效：' + e.message) }
-    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') {
-      throw new Error('DIY 配置必须是 JSON 对象')
-    }
-    if (!wechatDiyDirty.value) return
-    await props.client.call('file', 'write', {
-      path: DIY_FILE, data: wechatDiy.value.replace(/\r\n/g, '\n').trimEnd() + '\n'
-    })
-    await loadWechatDiy()
-  }, 'DIY JSON 内容已保存到路由器文件', false)
-}
-async function saveWechat() {
-  await run(async () => {
-    if (!wechat.value.available) throw new Error('未检测到 /etc/config/wechatpush')
-    if (!/^\d+$/.test(wechatForm.sleeptime) || Number(wechatForm.sleeptime) < 10) {
-      throw new Error('检测间隔必须是至少 10 秒的整数')
-    }
-    const values = Object.fromEntries(Object.entries(wechatForm).filter(([key]) =>
-      !['miwifi_password'].includes(key)))
-    // Only update MiWiFi credentials when the integration is enabled or already
-    // configured. Do not silently erase an existing password.
-    if (wechatForm.miwifi_password) values.miwifi_password = wechatForm.miwifi_password
-    for (const key of Object.keys(wechatMulti)) values[key] = wechatMulti[key].join(' ')
-    await setUci('wechatpush', wechat.value.section, values)
-    await service('wechat')
-  }, '微信推送配置已保存，服务已重启')
-}
-async function testWechat() {
-  await run(async () => {
-    // The script may print the full outgoing payload, including webhook URLs
-    // and API tokens. Never surface raw stdout/stderr in the notification.
-    const result = await props.client.call('file', 'exec', {
-      command: '/usr/share/wechatpush/wechatpush',
-      params: ['test'], env: null
-    }, true)
-    if (!result) throw new Error('无法执行测试推送，请检查微信推送脚本的 RPC 权限')
-    const exitCode = Number(result.code ?? 0)
-    if (exitCode !== 0) {
-      throw new Error('测试推送命令执行失败（退出码 ' +
-        (Number.isInteger(exitCode) ? exitCode : '未知') + '），请在 QWRT 微信推送日志中查看原因')
-    }
-  }, '测试推送命令已执行，请检查接收端是否收到消息', false)
-}
-watch(wechatTab, next => {
-  if (props.kind !== 'wechatpush') return
-  if (next === 'online') void loadWechatDevices().catch(e => { wechatDevicesError.value = shortError(e) })
-  if (next === 'aliases' && !wechatAliasesLoaded.value) void loadWechatAliases()
-  if (next === 'settings' && wechatForm.jsonpath === DIY_FILE && !wechatDiyLoaded.value) {
-    void loadWechatDiy().catch(e => { wechatDiyError.value = shortError(e) })
-  }
-})
-watch(() => wechatForm.jsonpath, next => {
-  if (props.kind === 'wechatpush' && next === DIY_FILE && !wechatDiyLoaded.value) {
-    void loadWechatDiy().catch(e => { wechatDiyError.value = shortError(e) })
-  }
-})
 
 async function loadOpenClash() {
   const [cfg, rc] = await Promise.all([getUci('openclash'), services()])
@@ -1253,7 +944,6 @@ async function refresh() {
   loading.value = true; error.value = ''; notice.value = ''; warning.value = ''
   try {
     if (kind === 'ssr') await loadSsr()
-    else if (kind === 'wechatpush') await loadWechat()
     else if (kind === 'openclash') await loadOpenClash()
     else if (kind === 'detector') await loadDetector()
     else if (kind === 'carbon') await loadCarbon()
@@ -1422,167 +1112,6 @@ defineExpose({ refresh, refreshAction, handleBack })
         <v-card-text>组件：{{ ssrComponents.find(x => x.value === ssrComponent)?.title }}。更新可能导致代理服务短暂中断。</v-card-text>
         <v-card-actions><v-spacer/><v-btn variant="text" @click="ssrComponentDialog = false">取消</v-btn><v-btn color="success" @click="upgradeSsrComponent">确认安装</v-btn></v-card-actions>
       </v-card></v-dialog>
-    </template>
-    <template v-else-if="kind === 'wechatpush'">
-      <v-alert v-if="!wechat.available" type="warning" variant="tonal">未检测到 /etc/config/wechatpush，请先安装 luci-app-wechatpush。</v-alert>
-      <template v-else>
-        <div class="router-app-summary"><div><span>服务状态</span><strong>{{ statusText(wechat.service) }}</strong></div><div><span>推送功能</span><strong>{{ wechatForm.enable === '1' ? '已启用' : '未启用' }}</strong></div></div>
-        <v-tabs v-model="wechatTab" color="primary" show-arrows density="comfortable" class="localized-scroll-tabs wechat-tabs mt-3 mb-4">
-          <v-tab value="settings">基本配置</v-tab>
-          <v-tab value="content">推送内容</v-tab>
-          <v-tab value="online">在线设备</v-tab>
-          <v-tab value="aliases">设备别名</v-tab>
-          <v-tab value="advanced">高级</v-tab>
-        </v-tabs>
-        <template v-if="wechatTab === 'settings'">
-          <v-switch density="compact" inset :model-value="wechatForm.enable === '1'" label="启用微信推送" color="primary" hide-details @update:model-value="wechatForm.enable = $event ? '1' : '0'"/>
-          <v-select v-model="wechatForm.jsonpath" label="推送渠道" :items="wechatProviderItems" item-title="title" item-value="value" density="comfortable" variant="outlined" class="mt-3"/>
-          <v-text-field v-model="wechatForm.device_name" label="消息中的设备名称（可选）" density="comfortable" variant="outlined"/>
-          <v-text-field v-model="wechatForm.sleeptime" label="检测间隔（秒）" type="number" min="10" density="comfortable" variant="outlined"/>
-          <v-text-field v-for="key in providerFields" :key="key" v-model="wechatForm[key]" :label="providerLabels[key]" :type="secretKey(key) ? 'password' : 'text'" autocomplete="off" density="comfortable" variant="outlined"/>
-          <template v-if="wechatForm.jsonpath === DIY_FILE">
-            <h3 class="router-app-section-title mt-3">DIY 推送 JSON 文件内容</h3>
-            <p class="muted-hint">直接编辑 {{ DIY_FILE }}，不是输入文件路径。保存前会校验 JSON 格式。</p>
-            <v-textarea v-model="wechatDiy" label="DIY JSON 内容" aria-label="DIY JSON 内容" variant="outlined" rows="4" class="wechat-json-editor" :disabled="!wechatDiyLoaded" spellcheck="false"/>
-            <div class="d-flex flex-wrap ga-2 mb-3">
-              <v-btn color="primary" variant="tonal" :disabled="busy || !wechatDiyLoaded || !wechatDiyDirty" @click="saveWechatDiy">保存 DIY 文件内容</v-btn>
-              <v-btn variant="text" :disabled="busy" @click="loadWechatDiy">重新读取文件</v-btn>
-            </div>
-          </template>
-          <v-switch density="compact" inset :model-value="wechatForm.reset_regularly === '1'" label="每天零点重置流量统计" color="primary" hide-details @update:model-value="wechatForm.reset_regularly = $event ? '1' : '0'"/>
-          <v-switch density="compact" inset :model-value="wechatForm.prefer_client_page === '1'" label="优先显示在线设备页面" color="primary" hide-details @update:model-value="wechatForm.prefer_client_page = $event ? '1' : '0'"/>
-          <v-switch density="compact" inset :model-value="wechatForm.debuglevel === '1'" label="记录运行日志" color="primary" hide-details @update:model-value="wechatForm.debuglevel = $event ? '1' : '0'"/>
-          <div class="d-flex flex-wrap ga-2 mt-3"><v-btn color="primary" variant="tonal" :disabled="busy" @click="saveWechat">保存配置并重启</v-btn><v-btn variant="outlined" :disabled="busy || wechatForm.enable !== '1'" @click="testWechat">发送测试推送</v-btn></div>
-          <p class="muted-hint mt-2">推送凭据通过 QWRT UCI 配置保存；DIY 内容单独写入 JSON 文件。测试推送会真实发送消息。</p>
-        </template>
-        <template v-else-if="wechatTab === 'content'">
-          <h3 class="router-app-section-title">设备上下线通知</h3>
-          <v-switch density="compact" inset v-for="item in wechatMultiOptions.device_notification" :key="item.value" :model-value="wechatMulti.device_notification.includes(item.value)" :label="item.title" color="primary" hide-details @update:model-value="toggleWechatMulti('device_notification',item.value,$event)"/>
-          <h3 class="router-app-section-title mt-4">系统监测告警</h3>
-          <v-switch density="compact" inset v-for="item in wechatMultiOptions.cpu_notification" :key="item.value" :model-value="wechatMulti.cpu_notification.includes(item.value)" :label="item.title" color="primary" hide-details @update:model-value="toggleWechatMulti('cpu_notification',item.value,$event)"/>
-          <h3 class="router-app-section-title mt-4">管理登录提醒</h3>
-          <v-switch density="compact" inset v-for="item in wechatMultiOptions.login_notification" :key="item.value" :model-value="wechatMulti.login_notification.includes(item.value)" :label="item.title" color="primary" hide-details @update:model-value="toggleWechatMulti('login_notification',item.value,$event)"/>
-          <h3 class="router-app-section-title mt-4">简化推送内容</h3>
-          <v-switch density="compact" inset v-for="item in wechatMultiOptions.lite_enable" :key="item.value" :model-value="wechatMulti.lite_enable.includes(item.value)" :label="item.title" color="primary" hide-details @update:model-value="toggleWechatMulti('lite_enable',item.value,$event)"/>
-          <v-divider class="my-4"/><h3 class="router-app-section-title">定时推送</h3>
-          <v-select v-model="wechatForm.crontab_mode" label="定时任务模式" variant="outlined" density="comfortable" :items="[{title:'关闭',value:''},{title:'固定时间发送',value:'1'},{title:'按间隔发送',value:'2'}]"/>
-          <v-select v-if="wechatForm.crontab_mode === '2'" v-model="wechatForm.crontab_interval_time" label="发送间隔（小时）" variant="outlined" density="comfortable" :items="['1','2','3','4','6','8','12','24']"/>
-          <p v-if="wechatForm.crontab_mode === '1'" class="muted-hint">固定发送时间请到 QWRT 原版微信推送页面配置，APP 暂不修改已有时间列表。</p>
-          <v-switch density="compact" inset v-for="item in wechatMultiOptions.send_notification" :key="item.value" :model-value="wechatMulti.send_notification.includes(item.value)" :label="item.title" color="primary" hide-details @update:model-value="toggleWechatMulti('send_notification',item.value,$event)"/>
-          <v-btn color="primary" variant="tonal" class="mt-4" :disabled="busy" @click="saveWechat">保存推送策略并重启</v-btn>
-        </template>
-        <template v-else-if="wechatTab === 'online'">
-          <div class="d-flex align-center justify-space-between mb-3">
-            <div><strong>微信推送检测设备</strong><p class="muted-hint">确认在线 {{ wechatOnlineCount }} · 未确认 {{ wechatDevicesShown.length - wechatOnlineCount }}</p></div>
-            <v-btn size="small" variant="tonal" prepend-icon="mdi-refresh" :disabled="loading || busy" @click="loadWechatDevices">刷新列表</v-btn>
-          </div>
-          <template v-if="wechatDevicesShown.length">
-            <v-text-field v-model="wechatDeviceSearch" class="wechat-devices-search mb-3"
-              label="搜索在线设备" aria-label="搜索在线设备" placeholder="主机名、IP、MAC 或接入信息"
-              prepend-inner-icon="mdi-magnify" variant="outlined" density="compact" hide-details clearable/>
-            <div v-if="filteredWechatDevices.length" class="app-compact-table wechat-device-table" role="list" aria-label="微信推送在线设备">
-              <div v-for="item in filteredWechatDevices" :key="item.mac + '-' + item.ip"
-                class="app-compact-row wechat-online-row" role="listitem">
-                <div class="app-compact-body">
-                  <div class="app-compact-name">{{ item.name || '未命名设备' }}</div>
-                  <div class="app-compact-sub wechat-device-address" aria-label="IP 地址与 MAC 地址">
-                    <span class="wechat-device-ip"><b>IP</b> {{ item.ip || '暂无 IP' }}</span>
-                    <span class="wechat-device-mac"><b>MAC</b> {{ item.mac || '暂无 MAC' }}</span>
-                  </div>
-                  <div v-if="item.interface || item.parent || item.uptime" class="app-compact-foot">
-                    <span>{{ item.interface || '接入未知' }}{{ item.parent && item.parent !== 'Local' ? ' · ' + item.parent : '' }}</span>
-                    <span v-if="item.uptime">在线 {{ formatWechatOnlineTime(item.uptime) }}</span>
-                  </div>
-                </div>
-                <div class="d-flex align-center ga-1 flex-shrink-0">
-                  <v-chip size="x-small" :color="item.status === 'online' ? 'success' : 'secondary'"
-                    variant="tonal" class="app-compact-status">
-                    {{ item.status === 'online' ? '在线' : '待确认' }}
-                  </v-chip>
-                  <v-btn icon="mdi-pencil-outline" variant="text" color="primary" size="x-small"
-                    :disabled="!canonicalAliasTarget(item.mac) && !canonicalAliasTarget(item.ip)"
-                    :aria-label="'设置设备别名：' + (item.name || item.mac)"
-                    @click="openWechatAliasFromDevice(item)"/>
-                </div>
-              </div>
-            </div>
-            <v-alert v-else type="info" variant="tonal" density="compact">
-              没有匹配的在线设备，请调整搜索条件。
-            </v-alert>
-          </template>
-          <v-alert v-else-if="wechatDevicesAvailable && !wechatDevicesError" type="info" variant="tonal" density="compact">微信推送缓存中暂无在线或待确认的设备。</v-alert>
-        </template>
-        <template v-else-if="wechatTab === 'aliases'">
-          <div class="d-flex align-center justify-space-between ga-2 mb-2">
-            <h3 class="router-app-section-title">设备别名管理</h3>
-            <v-chip v-if="wechatAliasesDirty" size="small" variant="tonal" color="warning">尚未保存</v-chip>
-          </div>
-          <p class="muted-hint mb-3">与 QWRT 原版微信推送共用别名文件。支持 MAC、IPv4 或 IPv6 地址；可在“在线设备”点击铅笔图标快速带入地址。</p>
-          <v-progress-linear v-if="wechatAliasesLoading" indeterminate color="primary" class="mb-3"/>
-          <template v-if="wechatAliasesLoaded">
-            <v-card variant="outlined" rounded="lg" class="pa-3 mb-3">
-              <v-text-field v-model.trim="wechatAliasTarget" label="设备 MAC 或 IP" aria-label="设备 MAC 或 IP"
-                placeholder="AA:BB:CC:DD:EE:FF 或 192.168.100.10" density="comfortable" variant="outlined"/>
-              <v-text-field v-model="wechatAliasName" label="设备别名" aria-label="设备别名"
-                placeholder="例如：客厅电视" density="comfortable" variant="outlined"/>
-              <v-btn color="primary" variant="tonal" :disabled="busy" prepend-icon="mdi-plus"
-                @click="stageWechatAlias">添加 / 更新到待保存列表</v-btn>
-            </v-card>
-            <div class="d-flex align-center justify-space-between mb-2">
-              <strong>现有别名（{{ wechatAliasEntries.length }}）</strong>
-              <span class="muted-hint">编辑或删除后需要保存</span>
-            </div>
-            <div v-if="wechatAliasEntries.length" class="app-compact-table mb-3" role="list" aria-label="已配置的微信推送设备别名">
-              <div v-for="entry in wechatAliasEntries" :key="entry.line" class="app-compact-row" role="listitem">
-                <div class="app-compact-body">
-                  <div class="app-compact-name">{{ entry.alias }}</div>
-                  <div class="app-compact-sub">{{ entry.target }}</div>
-                </div>
-                <div class="d-flex align-center ga-1 flex-shrink-0">
-                  <v-btn icon="mdi-pencil-outline" variant="text" size="small" color="primary"
-                    :aria-label="'编辑设备别名：' + entry.alias" @click="editWechatAlias(entry)"/>
-                  <v-btn icon="mdi-delete-outline" variant="text" size="small" color="error"
-                    :aria-label="'删除设备别名：' + entry.alias" @click="removeWechatAlias(entry)"/>
-                </div>
-              </div>
-            </div>
-            <v-alert v-else type="info" variant="tonal" density="compact" class="mb-3">尚未设置设备别名，可以在上方添加。</v-alert>
-            <h3 class="router-app-section-title mb-2">批量编辑</h3>
-            <p class="muted-hint mb-2">每行一条：MAC/IP 空格 别名。以 # 开头的备注行会保留；此处支持一次性粘贴多条。</p>
-            <v-textarea v-model="wechatAliasesText" label="设备别名文件内容" aria-label="设备别名文件内容"
-              variant="outlined" rows="5" spellcheck="false" class="wechat-json-editor"/>
-            <div class="d-flex flex-wrap ga-2 mt-2">
-              <v-btn color="primary" :disabled="busy || !wechatAliasesDirty" prepend-icon="mdi-content-save-outline"
-                @click="saveWechatAliases">保存设备别名</v-btn>
-              <v-btn variant="outlined" :disabled="busy || !wechatAliasesDirty" @click="discardWechatAliases">撤销未保存修改</v-btn>
-              <v-btn variant="text" :disabled="busy || wechatAliasesDirty || wechatAliasesLoading"
-                @click="loadWechatAliases">重新读取</v-btn>
-            </div>
-            <p class="muted-hint mt-2">只写入微信推送插件的 device_aliases.list，不修改 DHCP 主机名或其他配置。</p>
-          </template>
-          <v-btn v-else-if="!wechatAliasesLoading" color="primary" variant="tonal" class="mt-2"
-            @click="loadWechatAliases">重试读取设备别名</v-btn>
-        </template>
-        <template v-else-if="wechatTab === 'advanced'">
-          <h3 class="router-app-section-title">设备探测</h3>
-          <v-switch density="compact" inset :model-value="wechatForm.passive_mode === '1'" label="停用主动探测" color="primary" hide-details @update:model-value="wechatForm.passive_mode = $event ? '1' : '0'"/>
-          <v-alert v-if="wechatForm.passive_mode === '1'" type="warning" variant="tonal" density="compact">停用主动探测后，设备上下线通知和在线列表可能不准确。</v-alert>
-          <template v-else>
-            <v-text-field v-model="wechatForm.up_timeout" label="上线检测超时（秒）" type="number" min="1" variant="outlined" density="comfortable"/>
-            <v-text-field v-model="wechatForm.down_timeout" label="离线检测超时（秒）" type="number" min="1" variant="outlined" density="comfortable"/>
-            <v-text-field v-model="wechatForm.timeout_retry_count" label="离线重试次数" type="number" min="1" variant="outlined" density="comfortable"/>
-            <v-switch density="compact" inset :model-value="wechatForm.only_timeout_push === '1'" label="离线超时仅对已订阅通知的设备生效" color="primary" hide-details @update:model-value="wechatForm.only_timeout_push = $event ? '1' : '0'"/>
-          </template>
-          <v-text-field v-model="wechatForm.thread_num" label="最大探测并发数" type="number" min="1" max="16" variant="outlined" density="comfortable" class="mt-3"/>
-          <v-divider class="my-4"/><h3 class="router-app-section-title">小米 AP 设备信息辅助</h3>
-          <v-switch density="compact" inset :model-value="wechatMiwifiEnabled" label="从小米路由器读取终端名称及无线接入信息" color="primary" hide-details @update:model-value="toggleWechatMiwifi($event)"/>
-          <template v-if="wechatMiwifiEnabled">
-            <v-text-field v-model.trim="wechatForm.miwifi_ip" label="小米主 AP IP 地址" variant="outlined" density="comfortable" placeholder="192.168.100.x"/>
-            <v-text-field v-model="wechatForm.miwifi_password" label="小米路由器管理密码" type="password" autocomplete="new-password" variant="outlined" density="comfortable"/>
-          </template>
-          <v-btn color="primary" variant="tonal" class="mt-3" :disabled="busy" @click="saveWechat">保存高级设置并重启</v-btn>
-        </template>
-      </template>
     </template>
     <template v-else-if="kind === 'openclash'">
       <v-alert v-if="!openclash.available" type="warning" variant="tonal">未检测到 /etc/config/openclash，请先安装 OpenClash。</v-alert>

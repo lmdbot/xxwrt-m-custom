@@ -556,17 +556,7 @@ html,body,#app{margin:0;min-height:100%;width:100%;font-family:Roboto,"Noto Sans
 .localized-scroll-tabs .v-btn__content{white-space:nowrap}
 .localized-scroll-tabs .v-slide-group__prev,.localized-scroll-tabs .v-slide-group__next{min-width:28px!important;flex:0 0 28px!important}
 .localized-scroll-tabs .v-slide-group__prev .v-icon,.localized-scroll-tabs .v-slide-group__next .v-icon{font-size:20px}
-.wechat-device-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
-.wechat-device-card{min-width:0;overflow:hidden;border-radius:13px;border:1px solid rgba(125,142,163,.20);background:rgba(125,142,163,.04);padding:12px 13px}
-.wechat-device-card__top{display:flex;align-items:flex-start;gap:8px;justify-content:space-between;min-width:0}
-.wechat-device-card__identity{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
-.wechat-device-card__identity strong{min-width:0;font-size:13px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
-.wechat-device-card__status{flex:none;font-size:10px!important}
-.wechat-device-card__details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:10px;margin-top:11px;border-top:1px solid rgba(125,142,163,.14);padding-top:10px}
-.wechat-device-card__details>div{display:flex;flex-direction:column;gap:3px;min-width:0}
-.wechat-device-card__details span{font-size:10px;color:rgb(var(--v-theme-on-surface-variant))}
-.wechat-device-card__details strong{font-weight:550;font-size:11px;font-variant-numeric:tabular-nums;line-height:1.35;overflow-wrap:anywhere;word-break:break-word}
-@media(max-width:380px){.wechat-device-card{padding:10px}.wechat-device-card__details{column-gap:8px}}
+@media(max-width:380px){}
 
 /* Shared app management device/node data table: compact, readable on narrow phones. */
 .app-compact-table{width:100%;min-width:0;border:1px solid rgba(125,142,163,.18);border-radius:13px;overflow:hidden;background:rgb(var(--v-theme-surface))}
@@ -583,20 +573,14 @@ html,body,#app{margin:0;min-height:100%;width:100%;font-family:Roboto,"Noto Sans
 @media(max-width:380px){.app-compact-row{gap:6px;padding:10px 8px}.app-compact-end{gap:4px}}
 
 /* One consistent compact-table treatment for SSR servers and WeChatPush clients. */
-.ssr-node-row,.wechat-online-row{align-items:center}
+.ssr-node-row{align-items:center}
 .ssr-node-row .app-compact-end{align-self:center}
 .ssr-node-address{overflow-wrap:anywhere;word-break:break-all;font-variant-numeric:tabular-nums}
 .ssr-node-row .app-compact-foot{margin-top:6px}
 .ssr-node-row .app-compact-foot .v-chip{font-size:10px}
-.wechat-device-address{display:flex;align-items:baseline;flex-wrap:nowrap;gap:12px;min-width:0;max-width:100%;white-space:nowrap;overflow-x:auto;scrollbar-width:none;font-variant-numeric:tabular-nums}
-.wechat-device-address::-webkit-scrollbar{display:none}
-.wechat-device-address>span{flex:0 0 auto;white-space:nowrap}
-.wechat-device-address>span>b{font-size:10px;font-weight:600;color:rgb(var(--v-theme-on-surface-variant));margin-right:3px}
-.wechat-online-row .app-compact-status{align-self:center}
 @media(max-width:380px){
  .ssr-node-row .app-compact-end{flex-direction:column;gap:4px}
  .ssr-node-row .app-compact-end .v-btn{width:32px;height:32px}
- .wechat-device-address{gap:7px;font-size:11px}
 }
 
 /* Fixed app-bar: router name and current section share the available width.
@@ -661,16 +645,12 @@ html,body,#app{margin:0;min-height:100%;width:100%;font-family:Roboto,"Noto Sans
 .v-switch .v-switch__track{transition:background-color .16s ease,opacity .16s ease}
 .v-switch .v-selection-control--dirty .v-switch__track{opacity:.8}
 /* Readable list metadata in dark themes. */
-.theme-is-dark .app-compact-sub,.theme-is-dark .wechat-device-address,
+.theme-is-dark .app-compact-sub,
 .theme-is-dark .wol-neighbor-card__address,.theme-is-dark .wol-neighbor-card__address b,
 .theme-is-dark .muted-hint,.theme-is-dark .firewall-policy-preview-label,
 .theme-is-dark .hardware-sub,.theme-is-dark .app-compact-foot,
 .theme-is-dark .router-app-panel .v-list-item-subtitle{color:#bac5d6!important}
-.app-compact-sub,.wol-neighbor-card__address b,
-.wechat-device-address>span{color:rgba(var(--v-theme-on-surface),.76)!important}
-.theme-is-dark .wechat-device-address>span{color:#c4cce1!important}
-.wechat-json-editor textarea{max-height:155px!important;overflow-y:auto!important}
-.wechat-json-editor .v-field__input{max-height:162px!important;overflow-y:auto!important}
+.app-compact-sub,.wol-neighbor-card__address b{color:rgba(var(--v-theme-on-surface),.76)!important}
 /* Consistent compact monitor rows, SSR configuration and firewall kernel cards. */
 .detector-list .detector-row{min-height:52px;align-items:center;padding:9px 12px}
 .detector-row .app-compact-status{font-size:11px}
@@ -743,9 +723,6 @@ html,body,#app{margin:0;min-height:100%;width:100%;font-family:Roboto,"Noto Sans
 .theme-is-dark .router-app-summary span,
 .theme-is-dark .app-compact-sub,
 .theme-is-dark .app-compact-foot,
-.theme-is-dark .wechat-device-address,
-.theme-is-dark .wechat-device-address>span,
-.theme-is-dark .wechat-device-card__details span,
 .theme-is-dark .detector-row .app-compact-sub,
 .theme-is-dark .firewall-zone-title small,
 .theme-is-dark .firewall-rule-entry__name small,
