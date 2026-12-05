@@ -1,4 +1,5 @@
 import { macFromDuid, normalizeMac } from './deviceIdentity.js'
+import { parseNeighborTables, neighborEvidence } from './terminalPresence.js'
 import { recordRpcAudit } from './managementCore.js'
 import { recordRpcTrace } from './labFeatures.js'
 import { formatRouterUptime } from './routerUptime.js'
@@ -524,51 +525,6 @@ export async function readDashboard(client) {
   return dashboard
 }
 
-/**
- * A DHCP lease or a getHostHints IP is historical information, not proof
- * that the device is online. Only a REACHABLE neighbour or an associated
- * Wi-Fi station is affirmative evidence. Missing and STALE entries are unknown.
- */
-function parseNeighborTables(responses) {
-  const byIp = new Map()
-  const byMac = new Map()
-  let available = false
-  for (const response of responses) {
-    if (typeof response?.stdout !== 'string' || Number(response?.code ?? 0) !== 0) continue
-    available = true
-    for (const line of response.stdout.split(/\r?\n/)) {
-      const parts = line.trim().split(/\s+/)
-      if (parts.length < 3 || !parts.includes('dev')) continue
-      const state = parts[parts.length - 1]?.toUpperCase()
-      if (!['REACHABLE', 'STALE', 'DELAY', 'PROBE', 'FAILED', 'INCOMPLETE', 'PERMANENT', 'NOARP'].includes(state)) continue
-      const status = state === 'REACHABLE' ? 'online' : state === 'FAILED' ? 'offline' : 'unknown'
-      const macIndex = parts.indexOf('lladdr')
-      const mac = macIndex >= 0 ? normalizeMac(parts[macIndex + 1]).toUpperCase() : ''
-      // A FAILED entry often omits lladdr, so matching by IP is essential.
-      byIp.set(parts[0].split('%')[0].toLowerCase(), status)
-      if (mac) {
-        const prior = byMac.get(mac)
-        if (status === 'online' || !prior || (prior === 'offline' && status === 'unknown')) {
-          byMac.set(mac, status)
-        }
-      }
-    }
-  }
-  return { available, byIp, byMac }
-}
-
-function neighborStatus(table, mac, ...addresses) {
-  const states = addresses.flatMap(address => {
-    const value = table.byIp.get(String(address || '').toLowerCase())
-    return value ? [value] : []
-  })
-  const byMac = table.byMac.get(String(mac || '').toUpperCase())
-  if (byMac) states.push(byMac)
-  if (states.includes('online')) return 'online'
-  if (states.includes('unknown')) return 'unknown'
-  return states.includes('offline') ? 'offline' : 'unknown'
-}
-
 function validIPv4(address) {
   const parts = String(address || '').split('.')
   return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255)
@@ -640,7 +596,8 @@ export async function readClients(client) {
     const ip = item.ipaddr || hint.ipaddrs?.[0] || '--'
     const ip6 = hint.ip6addrs?.[0] || ''
     const monitorDevice = monitoredClient(monitored, mac, ip)
-    const qwrtState = neighborStatus(neighbors, mac, ip, ip6)
+    const evidence = neighborEvidence(neighbors, mac, ip, ip6)
+    const qwrtState = evidence.status
     const state = preferredClientStatus(monitorDevice, qwrtState)
     return {
       mac, ip, ip6,
@@ -654,6 +611,7 @@ export async function readClients(client) {
       // Preserve the independent QWRT neighbour result for App roster policy.
       qwrtOnline: qwrtState === 'online',
       qwrtOnlineKnown: qwrtState !== 'unknown',
+      qwrtIpv4Stale: evidence.ipv4Stale,
       online: state === 'online',
       onlineKnown: state !== 'unknown',
       source: 'dhcp4'
@@ -665,7 +623,8 @@ export async function readClients(client) {
     const ip = item.ip6addr || item.address || item.ip6addrs?.[0] || '--'
     const ip4 = hint.ipaddrs?.[0] || ''
     const monitorDevice = monitoredClient(monitored, mac, ip4)
-    const qwrtState = neighborStatus(neighbors, mac, ip, ip4)
+    const evidence = neighborEvidence(neighbors, mac, ip, ip4)
+    const qwrtState = evidence.status
     const state = preferredClientStatus(monitorDevice, qwrtState)
     return {
       ...item,
@@ -679,6 +638,7 @@ export async function readClients(client) {
       // Preserve the independent QWRT neighbour result for App roster policy.
       qwrtOnline: qwrtState === 'online',
       qwrtOnlineKnown: qwrtState !== 'unknown',
+      qwrtIpv4Stale: evidence.ipv4Stale,
       online: state === 'online',
       onlineKnown: state !== 'unknown',
       source: 'dhcp6'
