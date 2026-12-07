@@ -1,4 +1,5 @@
 import { macFromDuid, normalizeMac } from './deviceIdentity.js'
+import { readWechatHostnames } from './wechatHostnames.js'
 import { parseNeighborTables, neighborEvidence, discoverLanNeighbors } from './terminalPresence.js'
 import { recordRpcAudit } from './managementCore.js'
 import { recordRpcTrace } from './labFeatures.js'
@@ -536,6 +537,7 @@ export async function readClients(client) {
     ...NEIGHBOR_REQUESTS,
     ['network.interface.lan', 'status']
   ])
+  const hostnameRequest = readWechatHostnames(client)
   let neighbors = parseNeighborTables([ipv4Neighbors, ipv6Neighbors])
 
   // Refresh the kernel ARP cache using bounded router-side IPv4 probes.
@@ -614,6 +616,7 @@ export async function readClients(client) {
   })
   return {
     data, ipv6, hints,
+    wechatHostnames: await hostnameRequest,
     hintsAvailable: Boolean(hints),
     neighborsAvailable: neighbors.available,
     neighbors: discoverLanNeighbors(neighbors, [lan?.l3_device, lan?.device], names),
