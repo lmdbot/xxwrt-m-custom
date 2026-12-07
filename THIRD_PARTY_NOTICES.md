@@ -2,7 +2,7 @@
 
 此文件记录 XX-WRT Material 主线明确使用的直接依赖及仓库内已识别的第三方来源。各第三方组件的版权、商标及许可证均归其相应权利人所有；**项目自己的 MIT License 不会替代、覆盖或重新授权这些内容**。
 
-本清单根据 `ui/material-prototype/package.json`（v2.0.16）及已识别的数据来源整理，不是完整 SBOM；实际 npm 传递依赖、Capacitor Android 原生依赖、Gradle 依赖及生产 APK 需要根据最终构建物继续核对。
+本清单根据 `ui/material-prototype/package.json`（v3.0.49）及已识别的数据来源整理，不是完整 SBOM；实际 npm 传递依赖、Capacitor Android 原生依赖、Gradle 依赖及生产 APK 需要根据最终构建物继续核对。
 
 ### Material APP 运行依赖
 
@@ -12,7 +12,6 @@
 | `vue` | 3.5.22 | MIT | [来源](https://github.com/vuejs/core/blob/main/packages/vue/LICENSE) |
 | `vuetify` | 3.13.7 | MIT | [来源](https://github.com/vuetifyjs/vuetify/blob/master/packages/vuetify/LICENSE.md) |
 | `@mdi/font` | 7.4.47 | Apache-2.0（字体/图标；代码 MIT） | [来源](https://github.com/Templarian/MaterialDesign/blob/master/LICENSE) |
-| `echarts` | 5.6.0 | Apache-2.0 | [来源](https://github.com/apache/echarts/blob/master/LICENSE) |
 | `@daisigu/vue-liquid-glass` | 1.0.4 | MIT | [来源](https://github.com/Daisigu/vue-liquid-glass) |
 | `@capacitor/core` | 8.0.0 | MIT | [来源](https://github.com/ionic-team/capacitor/blob/main/core/LICENSE) |
 | `@capacitor/android` | 8.0.0 | MIT | [来源](https://github.com/ionic-team/capacitor) |
@@ -36,6 +35,10 @@
 | `Carbon 品牌识别数据` | 仓库内置/适配 | 需同时遵守上游声明（报告为 Apache-2.0） | [来源](https://github.com/mrjoechen/luci-theme-carbon) |
 | `Simple Icons 商标图形` | 仓库内置/适配 | CC0-1.0（各品牌的独立权利另行适用） | [来源](https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md) |
 | `IEEE MAC 地址前缀注册数据` | 仓库内置/适配 | 数据源条款及数据库权利需另行核查 | [来源](https://standards.ieee.org/products-programs/regauth/) |
+
+### 仓库改编的猫饭折线图组件
+
+Material 版将猫饭 `createTrafficChart` 的原生 SVG 折线绘制方式移植为 Vue 组件（仅取折线，不包含柱状图或路由器脚本）。保留 Apache-2.0 授权，适配多指标、触摸、键盘及移动端布局。见 [固定版本原始代码](https://github.com/huladabang/luci-theme-maofan/blob/938b93a515b83aab98c50393a21174984af80de6/packages/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.js#L296-L721) 和 [随 App 提供的 NOTICE](ui/material-prototype/src/data/NOTICE-MaoFan.txt)。旧版归档内的 ECharts 及其原授权不受影响。
 
 ## 许可证原文
 

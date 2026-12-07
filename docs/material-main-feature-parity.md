@@ -10,8 +10,8 @@
 | 设备列表左侧菜单 | 语言、外观、检查更新、帮助、支持、关于；底栏标准/液态切换、主机名隐藏、IP/域名隐藏 | 除 main 原有 showIp 遮挡外，新增独立主机名隐藏（含自定义设备名称）并持久化；编辑配置时仍可查看真实字段，完整多语言文案待补 |
 | device/home 系统概览 | CPU/内存/缓存/连接数、硬件温度、系统时间、运行时间、联网监测 | 已实现，温度接口与固件 ACL 需真机核实 |
 | home 磁盘占用、临时空间 | 原版 `luci.getMountPoints` 只读 RPC，解析 overlay、挂载分区、tmpfs，展示实际容量及百分比 | 已替换为 main 同源接口，无需 file.exec；若固件拒绝访问则提示不可用 |
-| device/statistics 网络带宽 | 选择物理接口，network.device.status RX/TX 字节计数器差分计算当前 KB/s、平均、峰值，ECharts 折线图 | 新增；最近 75 个实时采样点，历史不跨应用重启持久化 |
-| statistics 系统负载 | system.info 中 1/5/15 分钟负载，每 3 秒采样 ECharts 历史图 | 新增；不等同于原版全部长期历史 |
+| device/statistics 网络带宽 | 选择物理接口，network.device.status RX/TX 字节计数器差分计算当前 KB/s、平均、峰值，猫饭原生 SVG 折线图 | 新增；最近 75 个实时采样点，历史不跨应用重启持久化 |
+| statistics 系统负载 | system.info 中 1/5/15 分钟负载，每 3 秒采样 猫饭原生 SVG 历史图 | 新增；不等同于原版全部长期历史 |
 | device/network 网络接口 | WAN/LAN、IPv4、IPv6、IPv6-PD、地址分配、DNS、MTU、路由、运行时间 | 新增字段的显示取决于 ubus 返回 |
 | network 设备与无线 | MAC、网桥端口、收发字节和报文、SSID/BSSID、信道、模式、速率、加密等 | 已增强；x86 无无线时正常显示空状态 |
 | device/client 无线客户端 | iwinfo.devices 与 iwinfo.assoclist 只读已关联终端 | 新增；部分 QWRT 可能未开放 iwinfo RPC |

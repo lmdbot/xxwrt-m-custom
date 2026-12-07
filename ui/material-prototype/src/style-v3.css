@@ -268,7 +268,7 @@
   .xxwrt-v3 .v3-health-card{padding:16px}
 }
 .xxwrt-v3 .v3-health-card[role="button"],
-.xxwrt-v3 .v3-live-card[role="button"]{cursor:pointer}
+.xxwrt-v3 .v3-live-open{width:calc(100% - 4px);text-align:start;cursor:pointer}
 .xxwrt-v3 .v3-health-card:focus-visible,
 .xxwrt-v3 .v3-live-card:focus-visible{
   outline:2px solid var(--ui-primary);outline-offset:3px

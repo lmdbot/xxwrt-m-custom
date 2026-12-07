@@ -47,7 +47,7 @@ test('about opens MIT and third-party licensing information offline', async ({ p
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('XX-WRT Material 原创代码依据 MIT License')).toBeVisible()
   await expect(dialog.getByText('主要第三方运行依赖')).toBeVisible()
-  await expect(dialog.getByText('Apache ECharts')).toBeVisible()
+  await expect(dialog.getByText('猫饭原生 SVG 折线图（改编）')).toBeVisible()
   await dialog.getByText('MIT License · 项目原创部分').click()
   await expect(dialog.getByText('Copyright (c) 2026 lmdbot')).toBeVisible()
   await dialog.getByRole('button', { name: '关闭开源许可证' }).click()

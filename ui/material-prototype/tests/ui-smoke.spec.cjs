@@ -1971,3 +1971,59 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog').getByText('终端详情',{exact:true})).toBeVisible()
 })
+
+test('all four line-chart entry points use MaoFan SVG with real points, legends and touch/keyboard inspection', async ({ page }) => {
+  await page.setViewportSize({width:360,height:800})
+  await page.route('**/ubus', handler)
+  await page.addInitScript(() => {
+    localStorage.setItem('xxwrt_material_saved_devices_v1',JSON.stringify([{
+      id:'maofan-charts',name:'图表测试路由',address:'http://192.168.100.1',
+      username:'root',createdAt:Date.now(),rememberPassword:false
+    }]))
+    const now=Date.now()
+    localStorage.setItem('xxwrt_metrics_history_v1',JSON.stringify({'maofan-charts':[
+      {time:now-2*3600000,cpu:12,memory:40,load1:.2},
+      {time:now-2*3600000+900000,cpu:18,memory:46,load1:.4},
+      {time:now-1200000,cpu:24,memory:50,load1:.6},
+      {time:now-300000,cpu:30,memory:54,load1:.8}
+    ]}))
+  })
+  await page.goto('/')
+  await page.getByRole('textbox',{name:'路由器密码'}).fill('mock-only')
+  await page.getByRole('button',{name:'登录并进入'}).click()
+
+  const home = page.locator('.v3-live-card [data-chart-renderer="maofan-svg"]')
+  await expect(home.getByRole('img',{name:/实时流量趋势/})).toBeVisible({timeout:16000})
+  await expect(home.locator('path.mf-line-stroke')).not.toHaveCount(0)
+  await expect(home.locator('canvas')).toHaveCount(0)
+  await home.getByRole('img',{name:/实时流量趋势/}).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(home.getByRole('status')).toContainText('KB/s')
+  await page.keyboard.press('Escape')
+  await expect(home.getByRole('status')).toHaveCount(0)
+
+  await page.getByRole('button',{name:'查看详细监控',exact:true}).click()
+  const graphs = page.locator('.realtime-chart[data-chart-renderer="maofan-svg"]')
+  await expect(graphs).toHaveCount(2)
+  const bandwidth = graphs.filter({has:page.getByRole('img',{name:/实时网络带宽曲线/})})
+  const loads = graphs.filter({has:page.getByRole('img',{name:/系统负载历史曲线/})})
+  await expect(loads.getByRole('button',{name:'15 分钟'})).toBeVisible()
+  const ids = await graphs.locator('linearGradient').evaluateAll(nodes=>nodes.map(node=>node.id))
+  expect(new Set(ids).size).toBe(5)
+  await bandwidth.getByRole('button',{name:'发送 TX'}).click()
+  await expect(bandwidth.getByRole('button',{name:'发送 TX'})).toHaveAttribute('aria-pressed','false')
+  await bandwidth.getByRole('button',{name:'发送 TX'}).click()
+  const plot = bandwidth.getByRole('img',{name:/实时网络带宽曲线/})
+  await plot.scrollIntoViewIfNeeded()
+  const rect = await plot.boundingBox()
+  await page.touchscreen.tap(rect.x+rect.width/2,rect.y+rect.height/2)
+  await expect(bandwidth.getByRole('status')).toContainText('KB/s')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+
+  await page.getByRole('button',{name:'30 天长期趋势'}).click()
+  const trend = page.locator('.trend-visual-card [data-chart-renderer="maofan-svg"]')
+  await expect(trend.getByRole('img',{name:/真实采样趋势/})).toBeVisible()
+  await expect(trend.locator('path.mf-line-stroke')).toHaveCount(2)
+  await expect(page.getByText(/折线已断开/)).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+})
