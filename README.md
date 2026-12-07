@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.44** |
-| Android `versionCode` | `3000044` |
+| 应用版本 | **3.0.45** |
+| Android `versionCode` | `3000045` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · ECharts 5 |
@@ -165,7 +165,7 @@ vendor/                     # 早期版本构建所需资源
 
 Material 3.0 Design A 实施版继续使用 `ui/material-prototype/` 及 `ui-android-preview.yml`。`build-apk.yml` 保留为旧版手动构建工作流，不参与 Material 主线的自动发布。
 
-需要用微信推送补充显示名称时，可在已安装微信推送的 QWRT 上部署[只读主机名辅助接口](router/README.md#微信推送主机名辅助接口)。不部署仍可正常使用原有设备页。
+QWRT 已安装微信推送时，App 可直接通过 LuCI 的只读接口补充主机名，无需额外脚本。未安装或读取失败时仍使用 QWRT 的设备名。详情见 [v3.0.45 说明](docs/releases/v3.0.45.md)。
 
 ## 兼容性与验证说明
 
