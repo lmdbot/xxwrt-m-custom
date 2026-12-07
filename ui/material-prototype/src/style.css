@@ -783,7 +783,7 @@ html,body,#app{margin:0;min-height:100%;width:100%;font-family:Roboto,"Noto Sans
  * - Navigation/list cards: quick feedback without continuous movement.
  * - Drawer, dialogs, menus, snackbars, expansion panels, skeletons and
  *   progress indicators: Vuetify transitions respect the global kill switch.
- * - ECharts and imperative scroll are controlled in JavaScript separately.
+ * - Chart rendering is animation-free; imperative scroll is controlled separately.
  * - Reduced motion from Android/OS overrides the user's enabled switch.
  */
 @keyframes xxwrt-screen-enter{

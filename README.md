@@ -14,11 +14,11 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.48** |
-| Android `versionCode` | `3000048` |
+| 应用版本 | **3.0.49** |
+| Android `versionCode` | `3000049` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
-| 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · ECharts 5 |
+| 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |
 | 主线分支 | `main` |
 | 开发预览分支 | `feature/material-ui` |
 
@@ -187,7 +187,6 @@ QWRT 已安装微信推送时，App 可直接通过 LuCI 的只读接口补充�
 | [Vue.js](https://github.com/vuejs/core) | `vue@3.5.22` | 响应式界面与组件框架 | [MIT](https://github.com/vuejs/core/blob/main/packages/vue/LICENSE) |
 | [Vuetify](https://github.com/vuetifyjs/vuetify) | `vuetify@3.13.7` | Material Design UI 组件 | [MIT](https://github.com/vuetifyjs/vuetify/blob/master/packages/vuetify/LICENSE.md) |
 | [Material Design Icons / Pictogrammers](https://github.com/Templarian/MaterialDesign-Webfont) | `@mdi/font@7.4.47` | 应用内图标与图标字体 | [Apache-2.0（图标及字体）](https://github.com/Templarian/MaterialDesign/blob/master/LICENSE) |
-| [Apache ECharts](https://github.com/apache/echarts) | `echarts@5.6.0` | 网络流量、系统负载等可视化图表 | [Apache-2.0](https://github.com/apache/echarts/blob/master/LICENSE) |
 | [vue-liquid-glass](https://github.com/Daisigu/vue-liquid-glass) | `@daisigu/vue-liquid-glass@1.0.4` | Liquid Glass 导航视觉效果 | [MIT](https://github.com/Daisigu/vue-liquid-glass#license) |
 | [Capacitor](https://github.com/ionic-team/capacitor) | `@capacitor/{core,android,app,browser}@8.0.0` | Android 应用容器、原生生命周期和浏览器能力 | [MIT](https://github.com/ionic-team/capacitor/blob/main/core/LICENSE) |
 | [Capacitor Secure Storage](https://github.com/aparajita/capacitor-secure-storage) | `@aparajita/capacitor-secure-storage@8.0.1` | Android 本地安全存储 | [MIT](https://github.com/aparajita/capacitor-secure-storage/blob/main/LICENSE) |
@@ -201,7 +200,7 @@ QWRT 已安装微信推送时，App 可直接通过 LuCI 的只读接口补充�
 **XX-WRT Material 中由项目版权持有人有权授权的原创代码，依据 [MIT License](LICENSE) 开源。** 您可以自由使用、复制、修改、合并、分发、再授权和商业销售这些代码；分发时需保留适用的版权声明与完整 MIT 许可文本。
 
 - **版权声明：** `Copyright (c) 2026 lmdbot`。MIT 仅授予项目版权持有人有权授予的权利，不会使第三方项目、品牌标识或历史资产自动改为 MIT。
-- **第三方组件：** Vue、Vuetify、ECharts、Capacitor 等及其依赖遵从原有许可证。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，其中列明主要直接依赖、授权来源及 Apache-2.0 正文。
+- **第三方组件：** Vue、Vuetify、猫饭 SVG 图表、Capacitor 等及其依赖遵从原有许可证。见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，其中列明主要直接依赖、授权来源及 Apache-2.0 正文。
 - **已识别的例外：** `ui/material-prototype/src/data/carbon-brands.js` 中包含上游 Carbon、Simple Icons 及 IEEE 数据；旧版 `src/www/**`、`vendor/base.apk` 的来源与再分发权利尚未完成核查，**不因根目录 LICENSE 自动获得 MIT 再授权**。参见 [历史资产授权审查](docs/LEGACY_ASSETS_LICENSE.md)。
 - **APP 内查看：** “设置 → 关于 → 开源许可证”可离线阅读本项目 MIT 正文、Apache-2.0 正文及主要第三方组件许可说明。
 - **免责声明：** 项目按“现状”提供，不作明示或默示担保；法律文本以 [LICENSE](LICENSE) 原文为准。

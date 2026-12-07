@@ -47,7 +47,7 @@ import CompactManagementLists from './components/CompactManagementLists.vue'
 import NetworkHardwareList from './components/NetworkHardwareList.vue'
 import NetworkInterfacesPanel from './components/NetworkInterfacesPanel.vue'
 import SavedRouterCard from './components/SavedRouterCard.vue'
-import RealtimeChart from './components/RealtimeChart.vue'
+import MaoFanLineChart from './components/MaoFanLineChart.vue'
 import OpenSourceLicensesDialog from './components/OpenSourceLicensesDialog.vue'
 import AboutPage from './components/AboutPage.vue'
 import LabPanel from './components/LabPanel.vue'
@@ -1867,10 +1867,9 @@ async function pollTelemetry() {
       readSystemLoad(client.value),
       device ? readInterfaceCounters(client.value, device) : Promise.resolve(null)
     ])
-    const label = new Date(now).toLocaleTimeString('zh-CN', { hour12: false })
     if (loadResult.status === 'fulfilled' && loadResult.value) {
       const [l1, l5, l15] = loadResult.value
-      loadHistory.value = boundedAppend(loadHistory.value, { time: label, l1, l5, l15 })
+      loadHistory.value = boundedAppend(loadHistory.value, { time: now, l1, l5, l15 })
     }
     const counters = countersResult.status === 'fulfilled' ? countersResult.value : null
     if (counters) {
@@ -1880,7 +1879,7 @@ async function pollTelemetry() {
       if (rate) {
         currentRate.value = { rx: prettyRate(rate.rxBps), tx: prettyRate(rate.txBps) }
         bandwidthHistory.value = boundedAppend(bandwidthHistory.value, {
-          time: label, rx: +(rate.rxBps / 1024).toFixed(2),
+          time: now, rx: +(rate.rxBps / 1024).toFixed(2),
           tx: +(rate.txBps / 1024).toFixed(2)
         })
         telemetryError.value = ''
@@ -3169,15 +3168,12 @@ onUnmounted(() => {
               </div>
               <div class="v3-module-heading"><h2>实时流量</h2>
                 <v-btn size="small" variant="text" append-icon="mdi-chevron-right" @click="openDetailedMonitor">详细监控</v-btn></div>
-              <v-card variant="flat" rounded="xl" class="v3-live-card"
-                role="button" tabindex="0" aria-label="查看详细监控"
-                @click="openDetailedMonitor" @keydown.enter.prevent="openDetailedMonitor"
-                @keydown.space.prevent="openDetailedMonitor">
-                <div class="v3-rates">
+              <v-card variant="flat" rounded="xl" class="v3-live-card" @click="openDetailedMonitor">
+                <button class="v3-rates v3-live-open" type="button" aria-label="查看详细监控" @click.stop="openDetailedMonitor">
                   <span><v-icon icon="mdi-arrow-down" color="primary" size="17"/> RX {{ currentRate?.rx || '等待采样' }}</span>
                   <span><v-icon icon="mdi-arrow-up" color="secondary" size="17"/> TX {{ currentRate?.tx || '等待采样' }}</span>
-                </div>
-                <RealtimeChart v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
+                </button>
+                <MaoFanLineChart class="realtime-chart" v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
                   :series="rxTxSeries" unit=" KB/s" title="实时流量趋势"/>
                 <p v-else class="muted-hint v3-chart-empty"><v-icon icon="mdi-chart-line" size="25"/>等待第二次有效流量采样，不显示模拟数据</p>
               </v-card>
@@ -3321,7 +3317,7 @@ onUnmounted(() => {
                     <small>峰值 {{ bandwidthSummary?.txPeak ?? '--' }}</small>
                   </div>
                 </div>
-                <RealtimeChart v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
+                <MaoFanLineChart class="realtime-chart" v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
                   :series="rxTxSeries" unit=" KB/s" title="实时网络带宽曲线"/>
                 <v-alert v-else class="mt-3" type="info" density="compact" variant="tonal">
                   {{ telemetryError || '正在采集接口字节计数器，至少需要两个采样点才能计算速率' }}
@@ -3331,7 +3327,7 @@ onUnmounted(() => {
                 <div class="section-heading"><h2>系统负载历史</h2>
                   <v-chip variant="tonal" size="small">1 / 5 / 15 分钟</v-chip>
                 </div>
-                <RealtimeChart v-if="loadHistory.length >= 2" :samples="loadHistory"
+                <MaoFanLineChart class="realtime-chart" v-if="loadHistory.length >= 2" :samples="loadHistory"
                   :series="loadSeries" title="系统负载历史曲线"/>
                 <p v-else class="muted-hint">正在采集 system.info 负载数据，至少需要两个有效样本</p>
               </v-card>

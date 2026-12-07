@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { Browser } from '@capacitor/browser'
-import { projectMitLicense, apache20License, runtimeLicenses, otherLicenses } from '../data/openSourceLicenses.js'
+import { projectMitLicense, apache20License, maofanNotice, runtimeLicenses, otherLicenses } from '../data/openSourceLicenses.js'
 
 const props = defineProps({ modelValue: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue'])
@@ -37,6 +37,11 @@ async function openUpstream(url) {
           <v-expansion-panel title="Apache License 2.0 · 第三方组件">
             <v-expansion-panel-text>
               <pre class="license-full-text">{{ apache20License }}</pre>
+            </v-expansion-panel-text>
+          </v-expansion-panel>
+          <v-expansion-panel title="猫饭折线图 · NOTICE">
+            <v-expansion-panel-text>
+              <pre class="license-full-text">{{ maofanNotice }}</pre>
             </v-expansion-panel-text>
           </v-expansion-panel>
         </v-expansion-panels>

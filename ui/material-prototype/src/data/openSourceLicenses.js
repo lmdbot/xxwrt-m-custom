@@ -1,6 +1,7 @@
 import packageInfo from '../../package.json'
 import mitLicenseText from './LICENSE-MIT.txt?raw'
 import apacheLicenseText from './LICENSE-Apache-2.0.txt?raw'
+export {default as maofanNotice} from './NOTICE-MaoFan.txt?raw'
 
 export const projectMitLicense = mitLicenseText
 export const apache20License = apacheLicenseText
@@ -24,12 +25,6 @@ const direct = [
     "packageName": "@mdi/font",
     "license": "Apache-2.0（字体/图标；代码 MIT）",
     "url": "https://github.com/Templarian/MaterialDesign/blob/master/LICENSE"
-  },
-  {
-    "name": "Apache ECharts",
-    "packageName": "echarts",
-    "license": "Apache-2.0",
-    "url": "https://github.com/apache/echarts/blob/master/LICENSE"
   },
   {
     "name": "Vue Liquid Glass",
@@ -72,6 +67,8 @@ export const runtimeLicenses = direct.map(item => ({
   ...item, version: packageInfo.dependencies[item.packageName]
 }))
 export const otherLicenses = [
+  { name: '猫饭原生 SVG 折线图（改编）', license: 'Apache-2.0',
+    url: 'https://github.com/huladabang/luci-theme-maofan/blob/938b93a515b83aab98c50393a21174984af80de6/LICENSE' },
   { name: 'Carbon 主题品牌数据', license: '上游许可（需核对原始归属）', url: 'https://github.com/mrjoechen/luci-theme-carbon' },
   { name: 'Simple Icons 图形', license: 'CC0-1.0；单个品牌权利需另查', url: 'https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md' }
 ]
