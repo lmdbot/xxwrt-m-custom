@@ -63,7 +63,7 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
     variant="outlined"
     class="terminal-tile"
     tabindex="0"
-    :aria-label="title + '，' + onlineTitle + (connectionLabel ? '，' + connectionLabel : '')"
+    :aria-label="title + (item.kind ? '，' + item.kind : '') + '，' + onlineTitle + (connectionLabel ? '，' + connectionLabel : '')"
     @click="emit('click')"
     @keydown.enter.self.prevent="emit('click')"
   >
@@ -86,7 +86,8 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
       <div class="terminal-name-line">
         <span class="terminal-online-dot" :class="'is-' + onlineState"
           :title="onlineTitle" aria-hidden="true"/>
-        <div class="terminal-name">{{ item.displayName || item.name || '未知设备' }}</div>
+        <div class="terminal-name" :title="item.displayName || item.name">{{ item.displayName || item.name || '未知设备' }}</div>
+        <span v-if="item.kind" class="terminal-kind" :title="item.kind">{{ item.kind }}</span>
       </div>
     </div>
     <div class="terminal-information-row" tabindex="0" role="group" aria-label="MAC 地址与终端标签">
@@ -109,9 +110,8 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
         size="x-small" variant="tonal" class="terminal-tag terminal-tag--wifi"
         :title="'无线信号 ' + item.wifi.signal + ' dBm'">Wi-Fi {{ item.wifi.signal }} dBm</v-chip>
     </div>
-    <div v-if="item.kind || (showAddress && (item.ip || item.ip6)) || !trafficRows.length" class="terminal-subline">
+    <div v-if="(showAddress && (item.ip || item.ip6)) || !trafficRows.length" class="terminal-subline">
       <span v-if="showAddress && (item.ip || item.ip6)" class="terminal-ip terminal-ip6">{{ item.ip || item.ip6 }}</span>
-      <span v-if="item.kind" class="terminal-kind">{{ item.kind }}</span>
       <span v-if="!trafficRows.length" class="terminal-traffic-unavailable" title="暂无可用的终端流量统计">流量 —</span>
     </div>
     <div v-if="trafficRows.length" class="terminal-traffic" role="group" aria-label="终端流量">
