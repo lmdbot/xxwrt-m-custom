@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {parseMaofanDeviceTraffic, parseNlbwDeviceTraffic, readDeviceTraffic} from '../src/services/deviceTraffic.js'
+import {compareDeviceTrafficDescending, parseMaofanDeviceTraffic, parseNlbwDeviceTraffic, readDeviceTraffic} from '../src/services/deviceTraffic.js'
 
 const first = 'AA:BB:CC:DD:EE:FF'
 const second = '02:00:00:00:00:02'
@@ -94,4 +94,20 @@ test('unsupported sources, non-zero exit and malformed or non-grouped data stay 
     assert.deepEqual({...result.byMac},{})
     assert.deepEqual(client.calls,[maofanRpc,nlbwRpc])
   }
+})
+
+test('terminal traffic sort ranks byte sums, not speed; stable ties and unknown totals come last', () => {
+  const rows = [
+    {id:'missing'},
+    {id:'speedOnly',traffic:{rxBps:9999999,txBps:9999999}},
+    {id:'measuredZero',traffic:{rxBytes:0,txBytes:0}},
+    {id:'oneDirection',traffic:{rxBytes:null,txBytes:30}},
+    {id:'bigDown',traffic:{rxBytes:150,txBytes:3}},
+    {id:'sumWins',traffic:{rxBytes:130,txBytes:24}},
+    {id:'equalSum',traffic:{rxBytes:151,txBytes:2}},
+    {id:'huge1',traffic:{rxBytes:Number.MAX_SAFE_INTEGER,txBytes:2}},
+    {id:'huge2',traffic:{rxBytes:Number.MAX_SAFE_INTEGER,txBytes:3}}
+  ]
+  assert.deepEqual(rows.sort((a,b) => compareDeviceTrafficDescending(a.traffic,b.traffic)).map(row => row.id),
+    ['huge2','huge1','sumWins','bigDown','equalSum','oneDirection','measuredZero','missing','speedOnly'])
 })

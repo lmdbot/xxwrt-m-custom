@@ -14,6 +14,7 @@ import classicAppIconBase64 from '../assets/icons/xxwrtm-classic.png.b64?raw'
 import openwrtAppIconBase64 from '../assets/icons/openwrt-brand.png.b64?raw'
 import { readLanDhcpStatus } from './services/networkInterfaceConfig.js'
 import { resolveWechatHostname } from './services/wechatHostnames.js'
+import { compareDeviceTrafficDescending } from './services/deviceTraffic.js'
 import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, formatTerminalConnectionLabel } from './services/terminalPresence.js'
 import { loadPairedRoutes, removePairedRoute, readRouterIdentity, sameRouterIdentity } from './services/labFeatures.js'
 import { describeNavigationMotion, playInterfaceMotion } from './services/motionEngine.js'
@@ -534,7 +535,7 @@ const hideIpAddresses = computed({
   set: value => { showIp.value = !value }
 })
 const clientSearch = ref('')
-const terminalSortMode = ref('default')
+const terminalSortMode = ref('traffic')
 const terminalDevices = computed(() => {
   const byMac = new Map()
   const add = (raw, source) => {
@@ -653,8 +654,8 @@ const filteredClients = computed(() => {
     if (mode === 'ip') {
       return String(a.ip || a.ip6 || '').localeCompare(String(b.ip || b.ip6 || ''), 'en', { numeric: true })
     }
-    // Stable sort: preserve QWRT's discovery order within the same group.
-    return 0
+    // Stable sort keeps QWRT discovery order for equal or absent traffic.
+    return compareDeviceTrafficDescending(a.traffic, b.traffic)
   })
 })
 function onlineStateForMac(mac) {
@@ -3380,8 +3381,8 @@ onUnmounted(() => {
                           :prepend-icon="showIp ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
                           @click="showIp = !showIp"/>
                         <v-divider class="my-1"/>
-                        <v-list-item title="默认顺序" prepend-icon="mdi-format-list-bulleted"
-                          :active="terminalSortMode === 'default'" @click="terminalSortMode = 'default'"/>
+                        <v-list-item title="按流量排序" prepend-icon="mdi-sort-descending"
+                          :active="terminalSortMode === 'traffic'" @click="terminalSortMode = 'traffic'"/>
                         <v-list-item title="按名称排序" prepend-icon="mdi-sort-alphabetical-ascending"
                           :active="terminalSortMode === 'name'" @click="terminalSortMode = 'name'"/>
                         <v-list-item title="按 IP 排序" prepend-icon="mdi-sort-numeric-ascending"

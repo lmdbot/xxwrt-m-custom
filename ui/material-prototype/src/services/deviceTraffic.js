@@ -20,6 +20,22 @@ function counter(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
+// Rank by volume within a presence group. Rates cannot be mixed with byte
+// totals, and a measured zero still ranks ahead of a missing total.
+function trafficTotalBytes(traffic) {
+  const rx = counter(traffic?.rxBytes), tx = counter(traffic?.txBytes)
+  if (rx === null && tx === null) return null
+  return BigInt(rx ?? 0) + BigInt(tx ?? 0)
+}
+
+export function compareDeviceTrafficDescending(a, b) {
+  const first = trafficTotalBytes(a), second = trafficTotalBytes(b)
+  if (first === second) return 0
+  if (first === null) return 1
+  if (second === null) return -1
+  return first > second ? -1 : 1
+}
+
 function addPairs(byMac, pairs, keys) {
   if (!record(pairs)) return 0
   const [rxKey, txKey] = keys
