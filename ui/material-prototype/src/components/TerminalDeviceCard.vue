@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { deviceTypeIcon } from '../services/deviceIdentity.js'
+import { formatBytes } from '../services/router.js'
 import { formatTerminalConnectionLabel } from '../services/terminalPresence.js'
 
 const props = defineProps({
@@ -35,6 +36,23 @@ const sourceLabels = computed(() => {
   if (props.item.sources?.includes('oaf')) labels.push('应用用户')
   return labels
 })
+const dhcpLabels = computed(() => sourceLabels.value.filter(label => label.startsWith('DHCP')))
+const additionalSourceLabels = computed(() => sourceLabels.value.filter(label => !label.startsWith('DHCP')))
+const trafficRows = computed(() => {
+  const traffic = props.item.traffic
+  if (!traffic) return []
+  const period = { today: '当日', recent7d: '最近7天', period: '统计周期' }[props.item.trafficPeriod]
+  const hasValue = value => typeof value === 'number' && Number.isFinite(value) && value >= 0
+  return [
+    { label: period || '累计', rx: traffic.rxBytes, tx: traffic.txBytes, suffix: '' },
+    { label: '实时', rx: traffic.rxBps, tx: traffic.txBps, suffix: '/s' }
+  ].filter(row => hasValue(row.rx) || hasValue(row.tx))
+    .map(row => ({
+      label: row.label,
+      down: hasValue(row.rx) ? formatBytes(row.rx) + row.suffix : '',
+      up: hasValue(row.tx) ? formatBytes(row.tx) + row.suffix : ''
+    }))
+})
 const title = computed(() => '查看终端 ' + (props.item.displayName || props.item.name || '未知设备'))
 </script>
 
@@ -47,7 +65,7 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
     tabindex="0"
     :aria-label="title + '，' + onlineTitle + (connectionLabel ? '，' + connectionLabel : '')"
     @click="emit('click')"
-    @keydown.enter.prevent="emit('click')"
+    @keydown.enter.self.prevent="emit('click')"
   >
     <div
       class="terminal-identity"
@@ -64,41 +82,46 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
       </svg>
       <v-icon v-else :icon="typeIcon" size="23"/>
     </div>
-    <div class="terminal-meta">
-      <div class="terminal-heading">
-        <div class="terminal-name-line">
-          <span class="terminal-online-dot" :class="'is-' + onlineState"
-            :title="onlineTitle" :aria-label="onlineTitle" role="img"/>
-          <div class="terminal-name">{{ item.displayName || item.name || '未知设备' }}</div>
-        </div>
+    <div class="terminal-heading">
+      <div class="terminal-name-line">
+        <span class="terminal-online-dot" :class="'is-' + onlineState"
+          :title="onlineTitle" aria-hidden="true"/>
+        <div class="terminal-name">{{ item.displayName || item.name || '未知设备' }}</div>
       </div>
-      <div v-if="item.kind" class="terminal-kind">{{ item.kind }}</div>
-      <div v-if="(showAddress && (item.ip || item.ip6)) || item.mac" class="terminal-address-line">
-        <span v-if="showAddress && (item.ip || item.ip6)" class="terminal-ip terminal-ip6">{{ item.ip || item.ip6 }}</span>
-        <span v-if="item.mac" class="terminal-mac">{{ item.mac }}</span>
-      </div>
-      <div v-if="sourceLabels.length || item.privateMac || connectionLabel || (item.wifi && item.online && item.wifi.signal != null)"
-        class="terminal-tags">
-        <v-chip v-if="connectionLabel" size="x-small" variant="tonal"
-          :color="item.connectionType === 'wireless' ? 'primary' : 'secondary'"
-          :prepend-icon="item.connectionType === 'wireless' ? 'mdi-wifi' : 'mdi-ethernet'"
-          class="terminal-tag terminal-tag--connection"
-          :title="'连接方式：' + connectionLabel">{{ connectionLabel }}</v-chip>
-        <v-chip v-if="sourceLabels.length" size="x-small" variant="tonal" color="primary"
-          class="terminal-tag terminal-main-source">{{ sourceLabels[0] }}</v-chip>
-        <v-chip v-if="item.privateMac" size="x-small" variant="tonal"
-          class="terminal-tag terminal-tag--private"
-          title="随机/私有 MAC，无法通过 MAC 前缀可靠识别厂商">随机 MAC</v-chip>
-        <v-chip v-for="source in sourceLabels.slice(1)" :key="source" size="x-small"
-          variant="tonal" color="secondary" class="terminal-tag">{{ source }}</v-chip>
-        <v-chip v-if="item.wifi && item.online && item.wifi.signal != null"
-          size="x-small" variant="tonal" class="terminal-tag terminal-tag--wifi"
-          :title="'无线信号 ' + item.wifi.signal + ' dBm'">Wi-Fi {{ item.wifi.signal }} dBm</v-chip>
+    </div>
+    <div class="terminal-information-row" tabindex="0" role="group" aria-label="MAC 地址与终端标签">
+      <span v-if="item.mac" class="terminal-mac">{{ item.mac }}</span>
+      <span v-if="onlineState !== 'unknown'" class="v3-client-state"
+        :class="'is-' + onlineState">{{ onlineTitle }}</span>
+      <v-chip v-for="source in dhcpLabels" :key="source"
+        size="x-small" variant="tonal" color="primary" class="terminal-tag">{{ source }}</v-chip>
+      <v-chip v-if="item.privateMac" size="x-small" variant="tonal"
+        class="terminal-tag terminal-tag--private"
+        title="随机/私有 MAC，无法通过 MAC 前缀可靠识别厂商">随机 MAC</v-chip>
+      <v-chip v-if="connectionLabel" size="x-small" variant="tonal"
+        :color="item.connectionType === 'wireless' ? 'primary' : 'secondary'"
+        :prepend-icon="item.connectionType === 'wireless' ? 'mdi-wifi' : 'mdi-ethernet'"
+        class="terminal-tag terminal-tag--connection"
+        :title="'连接方式：' + connectionLabel">{{ connectionLabel }}</v-chip>
+      <v-chip v-for="source in additionalSourceLabels" :key="source"
+        size="x-small" variant="tonal" color="secondary" class="terminal-tag">{{ source }}</v-chip>
+      <v-chip v-if="item.wifi && item.online && item.wifi.signal != null"
+        size="x-small" variant="tonal" class="terminal-tag terminal-tag--wifi"
+        :title="'无线信号 ' + item.wifi.signal + ' dBm'">Wi-Fi {{ item.wifi.signal }} dBm</v-chip>
+    </div>
+    <div v-if="item.kind || (showAddress && (item.ip || item.ip6)) || !trafficRows.length" class="terminal-subline">
+      <span v-if="showAddress && (item.ip || item.ip6)" class="terminal-ip terminal-ip6">{{ item.ip || item.ip6 }}</span>
+      <span v-if="item.kind" class="terminal-kind">{{ item.kind }}</span>
+      <span v-if="!trafficRows.length" class="terminal-traffic-unavailable" title="暂无可用的终端流量统计">流量 —</span>
+    </div>
+    <div v-if="trafficRows.length" class="terminal-traffic" role="group" aria-label="终端流量">
+      <div v-for="row in trafficRows" :key="row.label" class="terminal-traffic-row">
+        <span>{{ row.label }}</span>
+        <span v-if="row.down">下行 <strong>{{ row.down }}</strong></span>
+        <span v-if="row.up">上行 <strong>{{ row.up }}</strong></span>
       </div>
     </div>
     <div class="terminal-trailing">
-      <span v-if="onlineState !== 'unknown'" class="v3-client-state"
-        :class="'is-' + onlineState">{{ onlineTitle }}</span>
       <v-icon icon="mdi-chevron-right" size="19" color="secondary" aria-hidden="true"/>
     </div>
   </v-card>
