@@ -92,8 +92,6 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
     </div>
     <div class="terminal-information-row" tabindex="0" role="group" aria-label="MAC 地址与终端标签">
       <span v-if="item.mac" class="terminal-mac">{{ item.mac }}</span>
-      <span v-if="onlineState !== 'unknown'" class="v3-client-state"
-        :class="'is-' + onlineState">{{ onlineTitle }}</span>
       <v-chip v-for="source in dhcpLabels" :key="source"
         size="x-small" variant="tonal" color="primary" class="terminal-tag">{{ source }}</v-chip>
       <v-chip v-if="item.privateMac" size="x-small" variant="tonal"

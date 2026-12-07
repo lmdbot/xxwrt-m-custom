@@ -514,7 +514,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
   await page.getByRole('button',{name:'设备',exact:true}).click()
   const neighbor = page.locator('.terminal-tile').filter({hasText:'02:00:00:00:00:99'})
-  await expect(neighbor.locator('.v3-client-state')).toHaveText('在线')
+  await expect(neighbor.locator('.terminal-online-dot')).toHaveClass(/is-online/)
   const before = reads
   live = false
   await page.getByRole('button',{name:'刷新当前页面'}).click()
@@ -527,11 +527,11 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   installed = true
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect(computer).toContainText('客厅电脑')
-  await expect(computer.locator('.v3-client-state')).toHaveText('在线')
+  await expect(computer.locator('.terminal-online-dot')).toHaveClass(/is-online/)
   await expect(computer).toContainText('192.168.100.88')
   await expect(computer).not.toContainText('10.9.9.9')
   await expect(phone).toContainText('推送记录手机')
-  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
+  await expect(phone.locator('.terminal-online-dot')).toHaveClass(/is-offline/)
   await expect(page.locator('.terminal-tile')).toHaveCount(count)
   await expect(page.getByText('仅推送存在的设备')).toHaveCount(0)
   expect(retiredCalls.length).toBeGreaterThan(0)
@@ -540,7 +540,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect(computer).toContainText('Phone')
   await expect(computer).not.toContainText('客厅电脑')
-  await expect(phone.locator('.v3-client-state')).toHaveText('离线')
+  await expect(phone.locator('.terminal-online-dot')).toHaveClass(/is-offline/)
 })
 
 test('multiple saved routers remain on router management at startup', async ({ page }) => {
@@ -972,16 +972,9 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await expect(page.locator('.terminal-category-grid')).toBeVisible()
   await expect(page.getByRole('button', { name: /全部终端/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.terminal-tile')).toHaveCount(5, { timeout: 15000 })
-  // The presence capsule now shares the MAC row, centered beside the device icon.
-  const centeredStateOffset = await page.locator('.terminal-tile')
-    .filter({ has: page.locator('.v3-client-state') }).first()
-    .evaluate(tile => {
-      const capsule = tile.querySelector('.terminal-information-row .v3-client-state')
-      if (!capsule) return Infinity
-      const icon = tile.querySelector('.terminal-identity').getBoundingClientRect(), status = capsule.getBoundingClientRect()
-      return Math.abs((icon.top + icon.bottom - status.top - status.bottom) / 2)
-    })
-  expect(centeredStateOffset).toBeLessThanOrEqual(5)
+  // A single colored dot plus the accessible card label conveys status.
+  await expect(page.locator('.terminal-tile .terminal-online-dot')).toHaveCount(5)
+  await expect(page.locator('.terminal-tile .v3-client-state')).toHaveCount(0)
   // One OpenAppFilter record shares Phone's MAC and must not create a duplicate.
   await expect(page.locator('.terminal-tile').filter({ has: page.getByText('Phone', { exact: true }) })).toHaveCount(1)
   await page.getByRole('button', { name: /DHCPv4/ }).click()
@@ -1909,7 +1902,7 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   expect(groups).toContain(0)
   expect(groups).toContain(2)
   expect(groups).toEqual([...groups].sort())
-  const offlineCards = cards.filter({has:page.locator('.v3-client-state.is-offline')})
+  const offlineCards = cards.filter({has:page.locator('.terminal-online-dot.is-offline')})
   await expect(offlineCards.first()).toContainText('F0:EE:7A:91:AA:12')
   await expect(offlineCards.last()).toContainText('A6:83:E7:2C:91:0F')
 
@@ -1941,13 +1934,18 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   await expect(offlineCards.last().getByText('流量 —',{exact:true})).toBeVisible()
   await expect(offlineCards.last().getByRole('group',{name:'终端流量'})).toHaveCount(0)
   const row = dualStack.getByRole('group',{name:'MAC 地址与终端标签'})
-  for (const text of ['在线','DHCPv4','DHCPv6','随机 MAC']) await expect(row.getByText(text,{exact:true})).toBeAttached()
+  await expect(row.getByText(/^(在线|离线)$/)).toHaveCount(0)
+  await expect(dualStack.locator('.terminal-online-dot')).toHaveAttribute('title','在线')
+  await expect(dualStack).toHaveAttribute('aria-label',/，在线(?:，|$)/)
+  await expect(offlineCards.first().locator('.terminal-online-dot')).toHaveAttribute('title','离线')
+  await expect(offlineCards.first()).toHaveAttribute('aria-label',/，离线(?:，|$)/)
+  for (const text of ['DHCPv4','DHCPv6','随机 MAC']) await expect(row.getByText(text,{exact:true})).toBeAttached()
   const geometry = await row.evaluate(node => {
     const rect = element => element.getBoundingClientRect()
     const midY = box => (box.top + box.bottom) / 2
     const mac = rect(node.querySelector('.terminal-mac'))
     const icon = rect(node.closest('.terminal-tile').querySelector('.terminal-identity'))
-    const chips = [...node.querySelectorAll('.terminal-tag,.v3-client-state')].map(rect)
+    const chips = [...node.querySelectorAll('.terminal-tag')].map(rect)
     return {
       noWrap:getComputedStyle(node).flexWrap === 'nowrap',
       afterMac:chips.every(chip => chip.left >= mac.right),
