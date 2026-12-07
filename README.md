@@ -165,6 +165,8 @@ vendor/                     # 早期版本构建所需资源
 
 Material 3.0 Design A 实施版继续使用 `ui/material-prototype/` 及 `ui-android-preview.yml`。`build-apk.yml` 保留为旧版手动构建工作流，不参与 Material 主线的自动发布。
 
+需要用微信推送补充显示名称时，可在已安装微信推送的 QWRT 上部署[只读主机名辅助接口](router/README.md#微信推送主机名辅助接口)。不部署仍可正常使用原有设备页。
+
 ## 兼容性与验证说明
 
 - 核心数据取自实际路由器响应；**“不可用”“未知”“待确认”不等同于服务故障**，也可能是缺少插件、固件接口差异或 RPC 权限不足。

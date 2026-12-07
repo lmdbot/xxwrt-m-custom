@@ -484,18 +484,14 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
     const reply = item => {
       const args = item.params || []
       const [_, object, method, params] = args
-      if (/wechatpush|xxwrt-xiaomi/i.test(JSON.stringify(args))) retiredCalls.push(args)
+      if (/wechatpush|xxwrt-wechat-hostnames|xxwrt-xiaomi/i.test(JSON.stringify(args))) retiredCalls.push(args)
       let output = dataFor(object, method, params)
-      if (object === 'rc' && method === 'list' && installed) output = {...output, wechatpush:{enabled:false}}
-      if (object === 'file' && method === 'read' && params?.path === '/tmp/wechatpush/devices.json') {
-        output = nameReadable ? {data:JSON.stringify({devices:[
-          {mac:'AA:BB:CC:DD:EE:FF',name:'推送记录电脑',status:'offline',ip:'10.9.9.9',interface:'5G'},
-          {mac:'A6:83:E7:2C:91:0F',name:'推送记录手机',status:'online',interface:'5G'},
-          {mac:'02:00:00:00:00:77',name:'仅推送存在的设备',status:'online'}
-        ]})} : null
-      }
-      if (object === 'file' && method === 'read' && params?.path === '/usr/share/wechatpush/api/device_aliases.list') {
-        output = nameReadable ? {data:'AA:BB:CC:DD:EE:FF 客厅电脑\n'} : null
+      if (object === 'luci.xxwrt-wechat-hostnames' && method === 'GetHostnames') {
+        output = installed && nameReadable ? {names:{
+          'AA:BB:CC:DD:EE:FF':'客厅电脑',
+          'A6:83:E7:2C:91:0F':'推送记录手机',
+          '02:00:00:00:00:77':'仅推送存在的设备'
+        }} : null
       }
       if (object === 'file' && method === 'exec' && params?.command === '/sbin/ip' && params.params?.join(' ') === '-4 neigh show') {
         reads++
@@ -523,7 +519,8 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect.poll(()=>reads).toBeGreaterThan(before)
   await expect(neighbor).toHaveCount(0)
-  expect(retiredCalls).toEqual([])
+  expect(retiredCalls.length).toBeGreaterThan(0)
+  expect(retiredCalls.every(args=>args[1]==='luci.xxwrt-wechat-hostnames' && args[2]==='GetHostnames')).toBe(true)
   const computer = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
   const phone = page.locator('.terminal-tile').filter({hasText:'A6:83:E7:2C:91:0F'})
   const count = await page.locator('.terminal-tile').count()
@@ -538,7 +535,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await expect(page.locator('.terminal-tile')).toHaveCount(count)
   await expect(page.getByText('仅推送存在的设备')).toHaveCount(0)
   expect(retiredCalls.length).toBeGreaterThan(0)
-  expect(retiredCalls.every(args=>args[1]==='file' && args[2]==='read')).toBe(true)
+  expect(retiredCalls.every(args=>args[1]==='luci.xxwrt-wechat-hostnames' && args[2]==='GetHostnames')).toBe(true)
   nameReadable = false
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect(computer).toContainText('Phone')
