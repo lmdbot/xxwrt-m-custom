@@ -1860,6 +1860,7 @@ test('terminal QoS backend selector keeps EQOS and HQoS writes separate', async 
 
 test('terminal cards show online first and align all badges in the MAC row', async ({ page }) => {
   await page.setViewportSize({width:360,height:800})
+  let bothOfflineMeasured = false
   await page.route('**/ubus', async route => {
     if (route.request().method() === 'OPTIONS') return handler(route)
     const req = route.request().postDataJSON()
@@ -1868,7 +1869,11 @@ test('terminal cards show online first and align all badges in the MAC row', asy
       let output = dataFor(object, method, params)
       if (object === 'maofan' && method === 'snapshot' && params?.history === false) {
         output = {time:1760000000, accounting:{available:true,source:'nlbwmon',period:'本月',
-          updated:1760000000,interval:30,today:{'aa:bb:cc:dd:ee:ff':{rx:1048576,tx:512}},
+          updated:1760000000,interval:30,today:{
+            'aa:bb:cc:dd:ee:ff':{rx:1048576,tx:512},
+            'f0:ee:7a:91:aa:12':{rx:2097152,tx:32},
+            ...(bothOfflineMeasured ? {'a6:83:e7:2c:91:0f':{rx:2000000,tx:125000}} : {})
+          },
           rates:{'aa:bb:cc:dd:ee:ff':{rx:1024,tx:0}}}}
       }
       if (object === 'luci-rpc' && method === 'getDHCPLeases') {
@@ -1905,8 +1910,8 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   expect(groups).toContain(2)
   expect(groups).toEqual([...groups].sort())
   const offlineCards = cards.filter({has:page.locator('.v3-client-state.is-offline')})
-  await expect(offlineCards.first()).toContainText('A6:83:E7:2C:91:0F')
-  await expect(offlineCards.last()).toContainText('F0:EE:7A:91:AA:12')
+  await expect(offlineCards.first()).toContainText('F0:EE:7A:91:AA:12')
+  await expect(offlineCards.last()).toContainText('A6:83:E7:2C:91:0F')
 
   const dualStack = cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})
   const traffic = dualStack.getByRole('group',{name:'终端流量'})
@@ -1915,8 +1920,8 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   await expect(traffic.getByText('512 B',{exact:true})).toBeVisible()
   await expect(traffic.getByText('1.0 KB/s',{exact:true})).toBeVisible()
   await expect(traffic.getByText('0 B/s',{exact:true})).toBeVisible()
-  await expect(offlineCards.first().getByText('流量 —',{exact:true})).toBeVisible()
-  await expect(offlineCards.first().getByRole('group',{name:'终端流量'})).toHaveCount(0)
+  await expect(offlineCards.last().getByText('流量 —',{exact:true})).toBeVisible()
+  await expect(offlineCards.last().getByRole('group',{name:'终端流量'})).toHaveCount(0)
   const row = dualStack.getByRole('group',{name:'MAC 地址与终端标签'})
   for (const text of ['在线','DHCPv4','DHCPv6','随机 MAC']) await expect(row.getByText(text,{exact:true})).toBeAttached()
   const geometry = await row.evaluate(node => {
@@ -1934,6 +1939,13 @@ test('terminal cards show online first and align all badges in the MAC row', asy
     }
   })
   expect(geometry).toEqual({noWrap:true,afterMac:true,centered:true,equalHeight:true,noPageOverflow:true})
+
+  bothOfflineMeasured = true
+  await page.getByRole('button',{name:'刷新当前页面'}).click()
+  await expect(offlineCards.first()).toContainText('A6:83:E7:2C:91:0F')
+  await expect(offlineCards.last()).toContainText('F0:EE:7A:91:AA:12')
+  const refreshed = await presenceOrder()
+  expect(refreshed).toEqual([...refreshed].sort())
 
   await page.getByRole('button',{name:'终端显示与排序'}).click()
   await page.getByText('按 IP 排序',{exact:true}).click()
