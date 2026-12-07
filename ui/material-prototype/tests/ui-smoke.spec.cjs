@@ -2027,3 +2027,64 @@ test('all four line-chart entry points use MaoFan SVG with real points, legends 
   await expect(page.getByText(/折线已断开/)).toBeVisible()
   await expect(page.locator('canvas')).toHaveCount(0)
 })
+
+test('MaoFan WAN history is visible at first login without a local rate and stays on the matching interface', async ({ page }) => {
+  let historyReads = 0
+  let multi = false
+  await page.route('**/ubus', async route => {
+    const params = route.request().postDataJSON()?.params
+    if (params?.[1] === 'network.device' && params[2] === 'status') {
+      // Refuse the raw counter endpoint: a visible curve can only be the
+      // router's preexisting history, not a pair of new app samples.
+      const req = route.request().postDataJSON()
+      return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'}, json:{jsonrpc:'2.0',id:req.id,result:[6]}})
+    }
+    if (params?.[1] !== 'maofan' || params[2] !== 'snapshot' || params[3]?.history !== true)
+      return handler(route)
+    historyReads++
+    const req = route.request().postDataJSON()
+    const now = Math.floor(Date.now()/1000)
+    return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'}, json:{jsonrpc:'2.0',id:req.id,result:[0,{
+      time:now,wan:{device:'pppoe-wan',multi},
+      wans:multi?[{device:'pppoe-wan'},{device:'eth1'}]:[{device:'pppoe-wan'}],
+      history:{interval:3,wan:[[now-120,1024,512],[now-6,65536,32768],[now-3,262144,131072]]}
+    }]}})
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem('xxwrt_material_saved_devices_v1',JSON.stringify([{
+      id:'wan-history',name:'WAN 历史路由',address:'http://192.168.100.1',
+      username:'root',createdAt:Date.now(),rememberPassword:false
+    }]))
+  })
+  const login = async () => {
+    await page.getByRole('textbox',{name:'路由器密码'}).fill('mock-only')
+    await page.getByRole('button',{name:'登录并进入'}).click()
+  }
+  await page.goto('/')
+  await login()
+  const home = page.getByRole('img',{name:'实时流量趋势（3 个有效采样点）'})
+  await expect(home).toBeVisible()
+  await expect(page.locator('.v3-rates')).toContainText('256.0 KB/s')
+  expect(historyReads).toBe(1)
+  await home.focus()
+  await page.keyboard.press('Home')
+  await expect(page.locator('.v3-live-card').getByRole('status')).toContainText('1.0 KB/s')
+  await page.getByRole('button',{name:'查看详细监控',exact:true}).click()
+  const detailed = page.getByRole('img',{name:'实时网络带宽曲线（3 个有效采样点）'})
+  await expect(detailed).toBeVisible()
+  await page.locator('.network-card .v-select__selection-text').click({timeout:5000})
+  await page.getByRole('option',{name:'lan · br-lan',exact:true}).click()
+  await expect(detailed).toHaveCount(0)
+  await page.locator('.network-card .v-select__selection-text').click({timeout:5000})
+  await page.getByRole('option',{name:'wan · pppoe-wan',exact:true}).click()
+  await expect(detailed).toBeVisible()
+
+  multi = true
+  await page.reload()
+  await login()
+  await expect(home).toBeVisible()
+  await page.getByRole('button',{name:'查看详细监控',exact:true}).click()
+  // An aggregate WAN timeline must never masquerade as the selected device.
+  await expect(detailed).toHaveCount(0)
+  expect(historyReads).toBeGreaterThanOrEqual(2)
+})

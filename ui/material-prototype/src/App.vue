@@ -48,6 +48,8 @@ import NetworkHardwareList from './components/NetworkHardwareList.vue'
 import NetworkInterfacesPanel from './components/NetworkInterfacesPanel.vue'
 import SavedRouterCard from './components/SavedRouterCard.vue'
 import MaoFanLineChart from './components/MaoFanLineChart.vue'
+import { MAX_COUNTER_GAP_MS, readWanTrafficHistory, mergeWanTrafficHistory,
+  updateLocalBandwidthHistory } from './services/wanTrafficHistory.js'
 import OpenSourceLicensesDialog from './components/OpenSourceLicensesDialog.vue'
 import AboutPage from './components/AboutPage.vue'
 import LabPanel from './components/LabPanel.vue'
@@ -842,7 +844,7 @@ function clearRouterDisplayForSwitch() {
   networkHardware.value = { wiredAvailable: false, wirelessAvailable: false, wired: [], wireless: [] }
   installedRouterApps.value = null
   lastUpdated.value = ''
-  bandwidthHistory.value = []
+  resetBandwidthHistory()
   loadHistory.value = []
   hardwareSampleAt = 0
   chosenInterface.value = ''
@@ -938,9 +940,32 @@ const terminalCategories = computed(() => [
 ])
 const diskData = ref({ available: false, partitions: [], primary: null, temporary: null })
 const chosenInterface = ref('')
-const bandwidthHistory = ref([])
+const localBandwidthHistory = ref([])
+const routerWanHistory = ref(null)
+const bandwidthClock = ref(Date.now())
+const selectedWanHistory = computed(() =>
+  !!chosenInterface.value && routerWanHistory.value?.device === chosenInterface.value
+    ? routerWanHistory.value : null)
+const bandwidthHistory = computed(() =>
+  mergeWanTrafficHistory(selectedWanHistory.value, localBandwidthHistory.value, bandwidthClock.value))
+const overviewWanHistory = computed(() =>
+  routerWanHistory.value?.points.length ? routerWanHistory.value : null)
+const overviewBandwidth = computed(() => {
+  const history = overviewWanHistory.value
+  return history ? mergeWanTrafficHistory(history, selectedWanHistory.value === history
+    ? localBandwidthHistory.value : [], bandwidthClock.value) : bandwidthHistory.value
+})
 const loadHistory = ref([])
-const currentRate = ref(null)
+const routerHistoryGap = history => Math.max(MAX_COUNTER_GAP_MS,
+  (history?.interval || 0) * 3000, labIntervals.value.telemetry * 2 + 1000)
+const rateForLatest = (points, history) => {
+  const latest = points.at(-1)
+  const offset = history ? history.routerNow - history.receivedAt : 0
+  return latest && bandwidthClock.value + offset - latest.time <= routerHistoryGap(history)
+    ? { rx: prettyRate(latest.rx * 1024), tx: prettyRate(latest.tx * 1024) } : null
+}
+const currentRate = computed(() => rateForLatest(bandwidthHistory.value, selectedWanHistory.value))
+const overviewRate = computed(() => rateForLatest(overviewBandwidth.value, overviewWanHistory.value))
 const telemetryError = ref('')
 const availableInterfaces = computed(() => interfaceOptions(snapshot.value?.interfaces || []))
 const rxTxSeries = [{ key: 'rx', title: '接收 RX' }, { key: 'tx', title: '发送 TX' }]
@@ -960,7 +985,18 @@ const bandwidthSummary = computed(() => {
 })
 let samplePrevious = null
 let samplePreviousAt = 0
-let sampleBusy = false
+let samplePending = null
+let interfaceGeneration = 0
+let wanHistoryPending = null
+let wanHistoryNextAt = 0
+function resetBandwidthHistory() {
+  localBandwidthHistory.value = []
+  routerWanHistory.value = null
+  samplePending = null
+  wanHistoryPending = null
+  wanHistoryNextAt = 0
+  interfaceGeneration++
+}
 const serviceData = ref({ services: [], available: false })
 const confirmReboot = ref(false)
 const factoryDialog = ref(false)
@@ -1735,7 +1771,7 @@ function openRouterTab(tab) {
 watch(activeTab, (tab) => {
   if (tab !== 'apps') pluginDirectoryOpen.value = false
   if (connected.value && tab !== 'more') refreshCurrent()
-  if (tab === 'statistics') void pollTelemetry()
+  if (tab === 'statistics' || tab === 'home') void pollTelemetry()
   if (tab !== 'apps') toolPanel.value = ''
 })
 // Android Back follows the visible hierarchy, not bottom-tab visit order.
@@ -1844,50 +1880,98 @@ async function handleBack() {
 }
 
 watch(chosenInterface, () => {
+  interfaceGeneration++
   samplePrevious = null
   samplePreviousAt = 0
-  bandwidthHistory.value = []
-  currentRate.value = null
+  localBandwidthHistory.value = []
   telemetryError.value = ''
-})
+}, { flush: 'sync' })
 function boundedAppend(list, value, limit = 75) {
   return [...list.slice(Math.max(0, list.length - limit + 1)), value]
 }
-async function pollTelemetry() {
-  if (sampleBusy || !client.value || !connected.value || viewMode.value !== 'detail') return
-  sampleBusy = true
-  try {
-    if (!chosenInterface.value) {
-      const options = availableInterfaces.value
-      chosenInterface.value = (options.find(x => x.logical === 'wan') || options[0])?.value || ''
+function refreshWanTrafficHistory() {
+  const api = client.value
+  const id = selectedDeviceId.value
+  if (!api || !connected.value || viewMode.value !== 'detail' || document.hidden ||
+      settingsOpen.value || !['home', 'statistics'].includes(activeTab.value) || wanHistoryPending || Date.now() < wanHistoryNextAt) return
+  const pending = readWanTrafficHistory(api).then(history => {
+    if (wanHistoryPending !== pending || !currentRouterMatches(id, api)) return
+    const previous = routerWanHistory.value
+    // The backend clears its own ring on WAN changes or reboot; do not extend
+    // a prior local counter epoch into the new router history.
+    if (history && previous && (history.device !== previous.device ||
+        (Number.isFinite(history.uptime) && history.uptime < previous.uptime) ||
+        Math.abs((history.routerNow - previous.routerNow) -
+          (history.receivedAt - previous.receivedAt)) > 5000)) {
+      interfaceGeneration++
+      localBandwidthHistory.value = []
+      samplePrevious = null
+      samplePreviousAt = 0
     }
-    const device = chosenInterface.value
-    const now = Date.now()
-    const [loadResult, countersResult] = await Promise.allSettled([
-      readSystemLoad(client.value),
-      device ? readInterfaceCounters(client.value, device) : Promise.resolve(null)
-    ])
+    if (history || !previous || Date.now() - previous.receivedAt > 45000)
+      routerWanHistory.value = history
+    bandwidthClock.value = Date.now()
+    // Poll the aggregate more often when we cannot extend it with the
+    // selected device's counters. Back off if the plugin/cache is absent.
+    wanHistoryNextAt = Date.now() + (history?.points.length
+      ? (history.device && history.device === chosenInterface.value ? 30000 : 9000)
+      : (history ? 9000 : previous ? 15000 : 60000))
+  }).finally(() => { if (wanHistoryPending === pending) wanHistoryPending = null })
+  wanHistoryPending = pending
+}
+function refreshVisibleTelemetry() {
+  if (document.hidden) return
+  // Reopen a session's cached chart immediately and backfill time spent away.
+  if (routerWanHistory.value && Date.now() - routerWanHistory.value.receivedAt > 15000)
+    wanHistoryNextAt = 0
+  void pollTelemetry()
+}
+watch([client, connected, viewMode], refreshVisibleTelemetry)
+async function pollTelemetry() {
+  if (!client.value || !connected.value || viewMode.value !== 'detail') return
+  refreshWanTrafficHistory()
+  bandwidthClock.value = Date.now()
+  if (samplePending) return
+  if (!chosenInterface.value) {
+    const options = availableInterfaces.value
+    chosenInterface.value = (options.find(x => x.logical === 'wan') || options[0])?.value || ''
+  }
+  const api = client.value
+  const id = selectedDeviceId.value
+  const device = chosenInterface.value
+  const generation = interfaceGeneration
+  const now = Date.now()
+  const pending = Promise.allSettled([
+    readSystemLoad(api),
+    device ? readInterfaceCounters(api, device) : Promise.resolve(null)
+  ])
+  samplePending = pending
+  try {
+    const [loadResult, countersResult] = await pending
+    if (samplePending !== pending || !currentRouterMatches(id, api) || viewMode.value !== 'detail') return
     if (loadResult.status === 'fulfilled' && loadResult.value) {
       const [l1, l5, l15] = loadResult.value
       loadHistory.value = boundedAppend(loadHistory.value, { time: now, l1, l5, l15 })
     }
+    if (generation !== interfaceGeneration) return
     const counters = countersResult.status === 'fulfilled' ? countersResult.value : null
     if (counters) {
-      const rate = bandwidthSample(samplePrevious, counters, now - samplePreviousAt)
+      const elapsed = now - samplePreviousAt
+      const rate = elapsed <= routerHistoryGap(null) ? bandwidthSample(samplePrevious, counters, elapsed) : null
       samplePrevious = counters
       samplePreviousAt = now
       if (rate) {
-        currentRate.value = { rx: prettyRate(rate.rxBps), tx: prettyRate(rate.txBps) }
-        bandwidthHistory.value = boundedAppend(bandwidthHistory.value, {
-          time: now, rx: +(rate.rxBps / 1024).toFixed(2),
-          tx: +(rate.txBps / 1024).toFixed(2)
+        localBandwidthHistory.value = updateLocalBandwidthHistory(localBandwidthHistory.value, {
+          time: now, rx: rate.rxBps / 1024, tx: rate.txBps / 1024
         })
         telemetryError.value = ''
       }
-    } else if (device) telemetryError.value = '接口未提供收发字节计数器，无法生成真实带宽曲线'
-    else telemetryError.value = '没有可采样的网络接口'
-  } catch (e) { telemetryError.value = shortError(e) }
-  finally { sampleBusy = false }
+    } else {
+      samplePrevious = null
+      samplePreviousAt = 0
+      telemetryError.value = device ? '接口未提供收发字节计数器，无法生成真实带宽曲线' : '没有可采样的网络接口'
+    }
+  } finally { if (samplePending === pending) samplePending = null }
 }
 
 function resetSession() {
@@ -1905,9 +1989,8 @@ function resetSession() {
   wifiClientData.value = emptyWirelessData()
   appFilterUsers.value = emptyAppFilterUsers()
   diskData.value = { available: false, partitions: [], primary: null, temporary: null }
-  bandwidthHistory.value = []
+  resetBandwidthHistory()
   loadHistory.value = []
-  currentRate.value = null
   telemetryError.value = ''
   chosenInterface.value = ''
   samplePrevious = null
@@ -2670,6 +2753,7 @@ onMounted(() => {
   void purgeRetiredRouterCredentials(devices.value.map(item => item.id))
   updateWaterPageVisibility()
   document.addEventListener('visibilitychange', updateWaterPageVisibility)
+  document.addEventListener('visibilitychange', refreshVisibleTelemetry)
   localizationController = mountLocalization(document.body, appLocale.value)
   if (isNative) {
     void LauncherIcon.getPreset().then(({id}) => {
@@ -2696,6 +2780,7 @@ onMounted(() => {
     // settings page or another app, so restore both contrast and background.
     void CapacitorApp.addListener('resume', () => {
       syncNativeChrome(dark.value)
+      refreshVisibleTelemetry()
       void continueInstallAfterPermission()
       void showInstallFailureIfAny()
     })
@@ -2742,6 +2827,7 @@ onMounted(() => {
 onUnmounted(() => {
   waterSlosh.stop()
   document.removeEventListener('visibilitychange', updateWaterPageVisibility)
+  document.removeEventListener('visibilitychange', refreshVisibleTelemetry)
   stopPendingHubScrollRestore()
   cancelMotionAnimations()
   localizationController?.dispose()
@@ -3170,12 +3256,12 @@ onUnmounted(() => {
                 <v-btn size="small" variant="text" append-icon="mdi-chevron-right" @click="openDetailedMonitor">详细监控</v-btn></div>
               <v-card variant="flat" rounded="xl" class="v3-live-card" @click="openDetailedMonitor">
                 <button class="v3-rates v3-live-open" type="button" aria-label="查看详细监控" @click.stop="openDetailedMonitor">
-                  <span><v-icon icon="mdi-arrow-down" color="primary" size="17"/> RX {{ currentRate?.rx || '等待采样' }}</span>
-                  <span><v-icon icon="mdi-arrow-up" color="secondary" size="17"/> TX {{ currentRate?.tx || '等待采样' }}</span>
+                  <span><v-icon icon="mdi-arrow-down" color="primary" size="17"/> RX {{ overviewRate?.rx || '等待采样' }}</span>
+                  <span><v-icon icon="mdi-arrow-up" color="secondary" size="17"/> TX {{ overviewRate?.tx || '等待采样' }}</span>
                 </button>
-                <MaoFanLineChart class="realtime-chart" v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
-                  :series="rxTxSeries" unit=" KB/s" title="实时流量趋势"/>
-                <p v-else class="muted-hint v3-chart-empty"><v-icon icon="mdi-chart-line" size="25"/>等待第二次有效流量采样，不显示模拟数据</p>
+                <MaoFanLineChart class="realtime-chart" v-if="overviewBandwidth.length >= 2" :samples="overviewBandwidth"
+                  :gap-ms="routerHistoryGap(overviewWanHistory)" :series="rxTxSeries" unit=" KB/s" title="实时流量趋势"/>
+                <p v-else class="muted-hint v3-chart-empty"><v-icon icon="mdi-chart-line" size="25"/>正在读取路由器历史或等待有效流量采样</p>
               </v-card>
               <div class="v3-module-heading"><h2>快捷操作</h2></div>
               <div class="v3-shortcuts">
@@ -3298,7 +3384,7 @@ onUnmounted(() => {
               </div>
               <v-card class="network-card mt-4" rounded="xl" elevation="1">
                 <div class="section-heading"><h2>实时带宽</h2>
-                  <v-chip color="primary" variant="tonal" size="small">3 秒采样</v-chip>
+                  <v-chip color="primary" variant="tonal" size="small">{{ selectedWanHistory?.points.length ? '路由器历史 + 实时' : '实时采样' }}</v-chip>
                 </div>
                 <v-select v-model="chosenInterface" label="选择网络接口" variant="outlined"
                   density="compact" hide-details="auto" :items="availableInterfaces"
@@ -3318,9 +3404,9 @@ onUnmounted(() => {
                   </div>
                 </div>
                 <MaoFanLineChart class="realtime-chart" v-if="bandwidthHistory.length >= 2" :samples="bandwidthHistory"
-                  :series="rxTxSeries" unit=" KB/s" title="实时网络带宽曲线"/>
+                  :gap-ms="routerHistoryGap(selectedWanHistory)" :series="rxTxSeries" unit=" KB/s" title="实时网络带宽曲线"/>
                 <v-alert v-else class="mt-3" type="info" density="compact" variant="tonal">
-                  {{ telemetryError || '正在采集接口字节计数器，至少需要两个采样点才能计算速率' }}
+                  {{ telemetryError || '此接口正在等待有效带宽采样' }}
                 </v-alert>
               </v-card>
               <v-card class="network-card mt-4" rounded="xl" elevation="1">
