@@ -1880,7 +1880,7 @@ test('terminal cards show online first and align all badges in the MAC row', asy
         // Make offline devices precede the online lease in QWRT's response.
         const leases = output.dhcp_leases
         output = {
-          dhcp_leases: [leases[1], leases[2], leases[0]],
+          dhcp_leases: [leases[1], {...leases[2], hostname:'MacBook-Air-long-hostname-for-the-narrow-terminal-card-preview'}, leases[0]],
           dhcp6_leases: [{macaddr:'AA:BB:CC:DD:EE:FF',ip6addr:'2408::abcd',hostname:'Phone'}]
         }
       }
@@ -1912,6 +1912,24 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   const offlineCards = cards.filter({has:page.locator('.v3-client-state.is-offline')})
   await expect(offlineCards.first()).toContainText('F0:EE:7A:91:AA:12')
   await expect(offlineCards.last()).toContainText('A6:83:E7:2C:91:0F')
+
+  const laptop = offlineCards.first()
+  const laptopHeader = laptop.locator('.terminal-name-line')
+  await expect(laptopHeader.locator('.terminal-name')).toContainText('MacBook-Air-long-hostname')
+  await expect(laptopHeader.locator('.terminal-kind')).toBeVisible()
+  await expect(laptop.locator('.terminal-subline .terminal-kind')).toHaveCount(0)
+  expect(await laptopHeader.evaluate(line => {
+    const name = line.querySelector('.terminal-name')
+    const kind = line.querySelector('.terminal-kind')
+    const nr = name.getBoundingClientRect(), kr = kind.getBoundingClientRect()
+    return {
+      sameLine:Math.abs((nr.top + nr.bottom - kr.top - kr.bottom) / 2) <= 3,
+      kindAfterName:kr.left >= nr.right && kr.left - nr.right <= 10,
+      nameEllipsized:name.scrollWidth > name.clientWidth,
+      kindVisible:kind.clientWidth > 0 && kr.right <= line.getBoundingClientRect().right + 1
+    }
+  })).toEqual({sameLine:true,kindAfterName:true,nameEllipsized:true,kindVisible:true})
+
 
   const dualStack = cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})
   const traffic = dualStack.getByRole('group',{name:'终端流量'})
