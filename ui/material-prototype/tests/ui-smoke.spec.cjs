@@ -486,12 +486,13 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
       const [_, object, method, params] = args
       if (/wechatpush|xxwrt-wechat-hostnames|xxwrt-xiaomi/i.test(JSON.stringify(args))) retiredCalls.push(args)
       let output = dataFor(object, method, params)
-      if (object === 'luci.xxwrt-wechat-hostnames' && method === 'GetHostnames') {
-        output = installed && nameReadable ? {names:{
-          'AA:BB:CC:DD:EE:FF':'客厅电脑',
-          'A6:83:E7:2C:91:0F':'推送记录手机',
-          '02:00:00:00:00:77':'仅推送存在的设备'
-        }} : null
+      if (object === 'rc' && method === 'list' && installed) output = {...output, wechatpush:{enabled:false}}
+      if (object === 'file' && method === 'read' && params?.path === '/tmp/wechatpush/devices.json') {
+        output = nameReadable ? {data:JSON.stringify({devices:[
+          {mac:'AA:BB:CC:DD:EE:FF',name:'客厅电脑',status:'offline',ip:'10.9.9.9',interface:'5G'},
+          {mac:'A6:83:E7:2C:91:0F',name:'推送记录手机',status:'online',interface:'5G'},
+          {mac:'02:00:00:00:00:77',name:'仅推送存在的设备',status:'online'}
+        ]})} : null
       }
       if (object === 'file' && method === 'exec' && params?.command === '/sbin/ip' && params.params?.join(' ') === '-4 neigh show') {
         reads++
@@ -519,8 +520,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect.poll(()=>reads).toBeGreaterThan(before)
   await expect(neighbor).toHaveCount(0)
-  expect(retiredCalls.length).toBeGreaterThan(0)
-  expect(retiredCalls.every(args=>args[1]==='luci.xxwrt-wechat-hostnames' && args[2]==='GetHostnames')).toBe(true)
+  expect(retiredCalls).toEqual([])
   const computer = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
   const phone = page.locator('.terminal-tile').filter({hasText:'A6:83:E7:2C:91:0F'})
   const count = await page.locator('.terminal-tile').count()
@@ -535,7 +535,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await expect(page.locator('.terminal-tile')).toHaveCount(count)
   await expect(page.getByText('仅推送存在的设备')).toHaveCount(0)
   expect(retiredCalls.length).toBeGreaterThan(0)
-  expect(retiredCalls.every(args=>args[1]==='luci.xxwrt-wechat-hostnames' && args[2]==='GetHostnames')).toBe(true)
+  expect(retiredCalls.every(args=>args[1]==='file' && args[2]==='read' && args[3]?.path==='/tmp/wechatpush/devices.json')).toBe(true)
   nameReadable = false
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect(computer).toContainText('Phone')
@@ -972,16 +972,16 @@ test('authenticate to real RPC adapter and operate Material pages and bottom bar
   await expect(page.locator('.terminal-category-grid')).toBeVisible()
   await expect(page.getByRole('button', { name: /全部终端/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.terminal-tile')).toHaveCount(5, { timeout: 15000 })
-  // A right-side presence capsule must be vertically centered over the entire card.
+  // The presence capsule now shares the MAC row, centered beside the device icon.
   const centeredStateOffset = await page.locator('.terminal-tile')
     .filter({ has: page.locator('.v3-client-state') }).first()
     .evaluate(tile => {
-      const capsule = tile.querySelector('.terminal-trailing .v3-client-state')
+      const capsule = tile.querySelector('.terminal-information-row .v3-client-state')
       if (!capsule) return Infinity
-      const card = tile.getBoundingClientRect(), status = capsule.getBoundingClientRect()
-      return Math.abs((card.top + card.bottom - status.top - status.bottom) / 2)
+      const icon = tile.querySelector('.terminal-identity').getBoundingClientRect(), status = capsule.getBoundingClientRect()
+      return Math.abs((icon.top + icon.bottom - status.top - status.bottom) / 2)
     })
-  expect(centeredStateOffset).toBeLessThan(3)
+  expect(centeredStateOffset).toBeLessThanOrEqual(5)
   // One OpenAppFilter record shares Phone's MAC and must not create a duplicate.
   await expect(page.locator('.terminal-tile').filter({ has: page.getByText('Phone', { exact: true }) })).toHaveCount(1)
   await page.getByRole('button', { name: /DHCPv4/ }).click()
@@ -1856,4 +1856,90 @@ test('terminal QoS backend selector keeps EQOS and HQoS writes separate', async 
     terminalHqosEnabled = false
     terminalHqosRule = null
   }
+})
+
+test('terminal cards show online first and align all badges in the MAC row', async ({ page }) => {
+  await page.setViewportSize({width:360,height:800})
+  await page.route('**/ubus', async route => {
+    if (route.request().method() === 'OPTIONS') return handler(route)
+    const req = route.request().postDataJSON()
+    const reply = item => {
+      const [, object, method, params] = item.params || []
+      let output = dataFor(object, method, params)
+      if (object === 'maofan' && method === 'snapshot' && params?.history === false) {
+        output = {time:1760000000, accounting:{available:true,source:'nlbwmon',period:'本月',
+          updated:1760000000,interval:30,today:{'aa:bb:cc:dd:ee:ff':{rx:1048576,tx:512}},
+          rates:{'aa:bb:cc:dd:ee:ff':{rx:1024,tx:0}}}}
+      }
+      if (object === 'luci-rpc' && method === 'getDHCPLeases') {
+        // Make offline devices precede the online lease in QWRT's response.
+        const leases = output.dhcp_leases
+        output = {
+          dhcp_leases: [leases[1], leases[2], leases[0]],
+          dhcp6_leases: [{macaddr:'AA:BB:CC:DD:EE:FF',ip6addr:'2408::abcd',hostname:'Phone'}]
+        }
+      }
+      return {jsonrpc:'2.0',id:item.id,result:output == null ? [6] : [0,output]}
+    }
+    await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
+      body:JSON.stringify(Array.isArray(req) ? req.map(reply) : reply(req))})
+  })
+  await page.addInitScript(() => localStorage.setItem('xxwrt_material_saved_devices_v1', JSON.stringify([{
+    id:'terminal-layout',name:'终端布局测试',address:'http://192.168.100.1',username:'root',
+    createdAt:Date.now(),rememberPassword:false
+  }])))
+  await page.goto('/')
+  await page.getByRole('textbox',{name:'路由器密码'}).fill('mock-only')
+  await page.getByRole('button',{name:'登录并进入'}).click()
+  await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
+  await page.getByRole('button',{name:'设备',exact:true}).click()
+
+  const cards = page.locator('.terminal-tile')
+  const presenceOrder = () => cards.evaluateAll(elements => elements.map(card => {
+    const dot = card.querySelector('.terminal-online-dot')
+    return dot.classList.contains('is-online') ? 0 : dot.classList.contains('is-offline') ? 2 : 1
+  }))
+  await expect(cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})).toBeVisible()
+  const groups = await presenceOrder()
+  expect(groups).toContain(0)
+  expect(groups).toContain(2)
+  expect(groups).toEqual([...groups].sort())
+  const offlineCards = cards.filter({has:page.locator('.v3-client-state.is-offline')})
+  await expect(offlineCards.first()).toContainText('A6:83:E7:2C:91:0F')
+  await expect(offlineCards.last()).toContainText('F0:EE:7A:91:AA:12')
+
+  const dualStack = cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})
+  const traffic = dualStack.getByRole('group',{name:'终端流量'})
+  await expect(traffic.getByText('当日',{exact:true})).toBeVisible()
+  await expect(traffic.getByText('1.0 MB',{exact:true})).toBeVisible()
+  await expect(traffic.getByText('512 B',{exact:true})).toBeVisible()
+  await expect(traffic.getByText('1.0 KB/s',{exact:true})).toBeVisible()
+  await expect(traffic.getByText('0 B/s',{exact:true})).toBeVisible()
+  await expect(offlineCards.first().getByText('流量 —',{exact:true})).toBeVisible()
+  await expect(offlineCards.first().getByRole('group',{name:'终端流量'})).toHaveCount(0)
+  const row = dualStack.getByRole('group',{name:'MAC 地址与终端标签'})
+  for (const text of ['在线','DHCPv4','DHCPv6','随机 MAC']) await expect(row.getByText(text,{exact:true})).toBeAttached()
+  const geometry = await row.evaluate(node => {
+    const rect = element => element.getBoundingClientRect()
+    const midY = box => (box.top + box.bottom) / 2
+    const mac = rect(node.querySelector('.terminal-mac'))
+    const icon = rect(node.closest('.terminal-tile').querySelector('.terminal-identity'))
+    const chips = [...node.querySelectorAll('.terminal-tag,.v3-client-state')].map(rect)
+    return {
+      noWrap:getComputedStyle(node).flexWrap === 'nowrap',
+      afterMac:chips.every(chip => chip.left >= mac.right),
+      centered:chips.every(chip => Math.abs(midY(chip) - midY(icon)) <= 5),
+      equalHeight:chips.every(chip => chip.height === chips[0].height),
+      noPageOverflow:document.documentElement.scrollWidth <= innerWidth
+    }
+  })
+  expect(geometry).toEqual({noWrap:true,afterMac:true,centered:true,equalHeight:true,noPageOverflow:true})
+
+  await page.getByRole('button',{name:'终端显示与排序'}).click()
+  await page.getByText('按 IP 排序',{exact:true}).click()
+  const sortedByIp = await presenceOrder()
+  expect(sortedByIp).toEqual([...sortedByIp].sort())
+  await dualStack.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog').getByText('终端详情',{exact:true})).toBeVisible()
 })

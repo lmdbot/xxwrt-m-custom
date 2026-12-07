@@ -612,6 +612,10 @@ const terminalDevices = computed(() => {
       identity,
       kind: deviceKindLabel(identity),
       displayName: deviceDisplayName(hostname, identity),
+      // Monitoring enriches admitted devices; it never discovers a row or
+      // overrides presence because counters can outlive a connection.
+      traffic: clientData.value.deviceTraffic?.byMac?.[mac] ?? null,
+      trafficPeriod: clientData.value.deviceTraffic?.period ?? null,
       sources: [...item.sources],
       active: online && connectionType === 'wireless',
       online,
@@ -636,15 +640,22 @@ const filteredClients = computed(() => {
     return !term || [item.displayName, item.kind, item.ip, item.ip6, item.mac, item.identity.brand?.n]
       .some(value => String(value || '').toLowerCase().includes(term))
   })
-  if (terminalSortMode.value === 'name') {
-    return visible.sort((a, b) =>
-      String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || ''), 'zh-CN', { numeric: true }))
-  }
-  if (terminalSortMode.value === 'ip') {
-    return visible.sort((a, b) =>
-      String(a.ip || a.ip6 || '').localeCompare(String(b.ip || b.ip6 || ''), 'en', { numeric: true }))
-  }
-  return visible
+  // Online devices always lead. Keep unconfirmed devices between the two
+  // confirmed states, rather than treating them as offline.
+  const group = item => item.online === true ? 0 : item.onlineKnown === false ? 1 : 2
+  const mode = terminalSortMode.value
+  return visible.sort((a, b) => {
+    const presenceOrder = group(a) - group(b)
+    if (presenceOrder) return presenceOrder
+    if (mode === 'name') {
+      return String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || ''), 'zh-CN', { numeric: true })
+    }
+    if (mode === 'ip') {
+      return String(a.ip || a.ip6 || '').localeCompare(String(b.ip || b.ip6 || ''), 'en', { numeric: true })
+    }
+    // Stable sort: preserve QWRT's discovery order within the same group.
+    return 0
+  })
 })
 function onlineStateForMac(mac) {
   const normalized = String(mac || '').toUpperCase()
