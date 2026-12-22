@@ -1,6 +1,6 @@
 # XX-WRT Android：阿里云 Lucky 静态更新服务
 
-本方案保留 GitHub Actions 编译、APK 签名和 GitHub Release，增加同步到阿里云轻量服务器的 HTTPS 静态镜像。**不需要 Nginx、Docker 或额外常驻进程**：Lucky 的「Web 服务 → 文件服务」直接提供下载。
+本方案保留 GitHub Actions 编译、APK 签名和 GitHub Release，增加同步到阿里云轻量服务器的 HTTPS 静态镜像。服务器通过 NetBird 接收 SSH 上传：Lucky 的「Web 服务 → 文件服务」直接提供下载。
 
 - APP 首选版本接口：<https://update.12130812.xyz/version.json>
 - APK 地址示例：<https://update.12130812.xyz/XX-WRT-Material-v2.0.21.apk>
@@ -39,7 +39,7 @@ ssh-keygen -t ed25519 -f "$HOME\.ssh\xxwrt_update" -C "xxwrt-github-actions"
 
 将 `xxwrt_update.pub` 的内容放入服务器的 `authorized_keys`；`xxwrt_update` 的私钥**只填写到 GitHub Actions Secret**，不要发到聊天、提交到仓库或放进 Release。
 
-请确认云服务器安全组和系统防火墙允许 GitHub Actions Runner 连接 SSH 实际端口。GitHub 托管 Runner 的出口 IP 会变化，不要依赖永久固定的单个来源 IP 白名单。只开放必要端口并继续禁用 SSH 密码登录。
+在服务器上运行 NetBird，确认 SSH 监听 NetBird 地址，系统防火墙允许该接口访问部署端口。为 Actions 创建可重复使用、启用 Ephemeral Peers 的 Setup Key，自动加入独立分组。只允许该组访问发布服务器的 SSH 端口，检查是否仍有默认全互通策略。无需为此工作流开放公网 SSH。
 
 ## 2. Lucky 配置
 
@@ -59,7 +59,9 @@ ssh-keygen -t ed25519 -f "$HOME\.ssh\xxwrt_update" -C "xxwrt-github-actions"
 
 | Secret | 内容 |
 | --- | --- |
-| `XXWRT_UPDATE_SSH_HOST` | 云服务器公网 IP 或 SSH 域名（不要带 `https://`） |
+| `NETBIRD_SETUP_KEY` | 专用于临时 Runner 的注册密钥 |
+| `NETBIRD_MANAGEMENT_URL` | 可选，自建 NetBird 管理地址，缺省使用 NetBird Cloud |
+| `XXWRT_UPDATE_SSH_HOST` | 旧主机名或 IP，仅用于匹配原有 known_hosts。已绑定 NetBird 地址时可省略 |
 | `XXWRT_UPDATE_SSH_USER` | `xxwrt-updater`（如使用其他账号，需拥有目录写权限） |
 | `XXWRT_UPDATE_SSH_PRIVATE_KEY` | 专用部署私钥的完整多行内容 |
 | `XXWRT_UPDATE_SSH_KNOWN_HOSTS` | 经核对的服务器 SSH 主机公钥行（OpenSSH known_hosts 格式） |
@@ -75,10 +77,10 @@ SSH 端口默认 **22**。若不是 22，在 **Variables** 中新增
 sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-本机用相同 SSH 端口扫描服务器公开的主机公钥：
+在已加入 NetBird 的设备上用相同 SSH 端口扫描服务器公开的主机公钥：
 
 ```bash
-ssh-keyscan -p 22 -t ed25519 <服务器公网IP或SSH域名>
+ssh-keyscan -p 22 -t ed25519 100.115.125.224
 ```
 
 **必须确认扫描得到的主机公钥与服务器上的指纹一致**，再将 `ssh-keyscan` 输出的整行内容存入 `XXWRT_UPDATE_SSH_KNOWN_HOSTS`。不能盲目信任未经核对的扫描结果。如果使用非默认端口，请两处都填写真实端口。
@@ -88,8 +90,8 @@ ssh-keyscan -p 22 -t ed25519 <服务器公网IP或SSH域名>
 1. 保持 `ui/material-prototype/package.json` 版本号为三段数字（如 `2.0.21`）。
 2. 新版本创建 `docs/releases/v2.0.21.md`，包含原有工作流要求的结构化变更类别。
 3. 合并改动后，推送 `main`，正式 APK 经现有构建、测试和签名并发布到 GitHub。
-4. 新增的 `Sync stable APK to Aliyun Lucky file service` 步骤上传至 `/srv/app-updates`。
-5. APK 文件上传成功之后，通过 `mv` 原子发布 `version.json`。
+4. 独立的 `mirror` 任务下载本次构建的签名 APK，通过 NetBird 连接 `100.115.125.224` 并上传至 `/srv/app-updates`。
+5. 服务器校验 APK 和清单的 SHA-256 后，依次用 `mv` 发布 APK 和 `version.json`。断开 NetBird 后，从公网回读两个文件。公网检查受地域限制时可在允许的网络复核。
 6. **自动保留最新 5 个正式 APK**：正式版同步完成后，运行 `.github/scripts/prune_mirror_apks.py`，按数字版本号排序并删除超出数量的旧 APK；`version.json`、其他类型文件和非规范命名 APK 不删除。
 7. 手机在「关于 → 检查更新」查看更新来源是否显示「阿里云」，并测试 APK 下载。
 
@@ -115,8 +117,8 @@ curl -I "https://update.12130812.xyz/XX-WRT-Material-v2.0.21.apk"
 
 ## 5. 故障处理
 
-- 没有配置全部 4 个 SSH Secret：全部缺失会**跳过镜像**；只配置一部分则**报错**，防止静默发布半成品。
-- SSH 连接失败：核查端口、安全组、部署公钥、主机指纹及 /srv/app-updates 写权限。
+- 未配置 NetBird 注册密钥及 SSH 用户名、私钥、主机公钥时跳过镜像。只配置其中一部分会报错。连接失败不会回退到公网 SSH。修复后可在该次 Actions 中单独重试失败的 `mirror` 任务。
+- SSH 连接失败：核查 NetBird 在线状态、访问策略、端口、防火墙、部署公钥、主机指纹及 /srv/app-updates 写权限。
 - 镜像失败：GitHub Release 依然保留，APP 会尝试回退到 GitHub API。
 - 下载慢：检查云服务器实际公网出口带宽和下载流量计费/限额。
 - APP 没检测到升级：必须把 Android 版本从旧版递增（例如 2.0.20 → 2.0.21），仅替换同版本 APK 不会显示为新版本。

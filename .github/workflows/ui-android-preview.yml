@@ -313,31 +313,79 @@ jobs:
           # Confirm the published Release includes the signed canonical APK.
           gh release view "$TAG" --json assets --jq '.assets[].name' --repo "$GITHUB_REPOSITORY" | grep -Fxq "$APP_APK_NAME"
 
-      # Only main's signed, published APK is eligible for the public mirror.
-      # Lucky's built-in "file service" serves this folder.
+  mirror:
+    needs: android-preview
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      UPDATE_HOST: '100.115.125.224'
+      UPDATE_PORT: ${{ vars.XXWRT_UPDATE_SSH_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            docs/releases
+            ui/material-prototype/package.json
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: XX-WRT-Material-APK
+          path: dist/material-preview
+
+      - name: Check release files and mirror settings
+        env:
+          HAS_NETBIRD: ${{ toJSON(secrets.NETBIRD_SETUP_KEY != '') }}
+          HAS_USER: ${{ toJSON(secrets.XXWRT_UPDATE_SSH_USER != '') }}
+          HAS_KEY: ${{ toJSON(secrets.XXWRT_UPDATE_SSH_PRIVATE_KEY != '') }}
+          HAS_PINS: ${{ toJSON(secrets.XXWRT_UPDATE_SSH_KNOWN_HOSTS != '') }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_NETBIRD" == false && "$HAS_USER" == false && "$HAS_KEY" == false && "$HAS_PINS" == false ]]; then
+            echo "::notice::Mirror not configured. GitHub Release only."
+            exit 0
+          fi
+          [[ "$HAS_NETBIRD" == true ]] || { echo "::error::Missing NETBIRD_SETUP_KEY"; exit 1; }
+          [[ "$HAS_USER" == true && "$HAS_KEY" == true && "$HAS_PINS" == true ]] || {
+            echo "::error::Missing SSH user, private key or known_hosts"; exit 1;
+          }
+          [[ "$UPDATE_PORT" =~ ^[1-9][0-9]{0,4}$ && "$UPDATE_PORT" -le 65535 ]]
+          APP_VERSION="$(jq -er .version ui/material-prototype/package.json)"
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          APP_APK_NAME="XX-WRT-Material-v${APP_VERSION}.apk"
+          test -s "dist/material-preview/$APP_APK_NAME"
+          test -s "docs/releases/v${APP_VERSION}.md"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "APP_APK_NAME=$APP_APK_NAME" >> "$GITHUB_ENV"
+
+      - name: Connect to the upload server via NetBird
+        if: env.APP_VERSION != ''
+        id: netbird
+        timeout-minutes: 3
+        uses: shaban00/netbird-connect@98848f2fcc0da25b4ed8b75fa67794b09632d319 # v1.1.0
+        with:
+          setup-key: ${{ secrets.NETBIRD_SETUP_KEY }}
+          management-url: ${{ secrets.NETBIRD_MANAGEMENT_URL || 'https://api.netbird.io:443' }}
+          hostname: xxwrt-${{ github.run_id }}-${{ github.run_attempt }}
+          extra-args: --disable-dns --block-inbound
+          wait-for-host: '${{ env.UPDATE_HOST }}:${{ env.UPDATE_PORT }}'
+          wait-timeout: '90'
+
       - name: Sync stable APK to Aliyun Lucky file service
-        if: github.ref_name == 'main'
+        if: env.APP_VERSION != ''
         shell: bash
         env:
-          UPDATE_HOST: ${{ secrets.XXWRT_UPDATE_SSH_HOST }}
+          LEGACY_HOST: ${{ secrets.XXWRT_UPDATE_SSH_HOST }}
           UPDATE_USER: ${{ secrets.XXWRT_UPDATE_SSH_USER }}
           UPDATE_PRIVATE_KEY: ${{ secrets.XXWRT_UPDATE_SSH_PRIVATE_KEY }}
           UPDATE_KNOWN_HOSTS: ${{ secrets.XXWRT_UPDATE_SSH_KNOWN_HOSTS }}
-          UPDATE_PORT: ${{ vars.XXWRT_UPDATE_SSH_PORT || '22' }}
         run: |
           set -euo pipefail
-          if [[ -z "$UPDATE_HOST" && -z "$UPDATE_USER" && -z "$UPDATE_PRIVATE_KEY" && -z "$UPDATE_KNOWN_HOSTS" ]]; then
-            echo "::notice::Aliyun mirror SSH secrets are not configured; continuing GitHub Release only."
-            exit 0
-          fi
-          for variable in UPDATE_HOST UPDATE_USER UPDATE_PRIVATE_KEY UPDATE_KNOWN_HOSTS; do
-            if [[ -z "${!variable}" ]]; then
-              echo "::error::Incomplete Aliyun mirror configuration: missing $variable"
-              exit 1
-            fi
-          done
-          [[ "$UPDATE_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "::error::Invalid SSH port"; exit 1; }
-
           # Trust only the server's independently verified public host key.
           umask 077
           SSH_DIR="$RUNNER_TEMP/xxwrt-update-ssh"
@@ -346,18 +394,34 @@ jobs:
           printf '%s\n' "$UPDATE_PRIVATE_KEY" > "$SSH_DIR/id_deploy"
           printf '%s\n' "$UPDATE_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
           chmod 600 "$SSH_DIR/id_deploy" "$SSH_DIR/known_hosts"
-          SSH_OPTIONS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -p "$UPDATE_PORT" )
-          SCP_OPTIONS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -P "$UPDATE_PORT" )
+          # The old address can identify a pinned key, never a network destination.
+          host_label() {
+            if [[ "$UPDATE_PORT" == 22 ]]; then printf '%s' "$1"; else printf '[%s]:%s' "$1" "$UPDATE_PORT"; fi
+          }
+          PIN="$(host_label "$UPDATE_HOST")"
+          if ! ssh-keygen -F "$PIN" -f "$SSH_DIR/known_hosts" >/dev/null; then
+            PIN="$(host_label "$LEGACY_HOST")"
+            if [[ -z "$LEGACY_HOST" ]] || ! ssh-keygen -F "$PIN" -f "$SSH_DIR/known_hosts" >/dev/null; then
+              echo "::error::No pinned SSH host key for the NetBird or previous server address"
+              exit 1
+            fi
+          fi
+          OPTIONS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts"
+            -o GlobalKnownHostsFile=/dev/null -o HostKeyAlias="$PIN" -o ConnectTimeout=15
+            -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 )
+          SSH_OPTIONS=( "${OPTIONS[@]}" -p "$UPDATE_PORT" )
+          SCP_OPTIONS=( "${OPTIONS[@]}" -P "$UPDATE_PORT" )
           DEST="${UPDATE_USER}@${UPDATE_HOST}"
           REMOTE_DIR="/srv/app-updates"
           ssh "${SSH_OPTIONS[@]}" "$DEST" "test -d '$REMOTE_DIR' && test -w '$REMOTE_DIR'"
 
-          APK="../../dist/material-preview/${APP_APK_NAME}"
-          MANIFEST="../../build/material-preview/version.json"
+          APK="dist/material-preview/${APP_APK_NAME}"
+          MANIFEST="$RUNNER_TEMP/version.json"
           test -s "$APK"
           APK_SIZE="$(stat -c '%s' "$APK")"
           APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
-          RELEASE_NOTES="../../docs/releases/v${APP_VERSION}.md"
+          RELEASE_NOTES="docs/releases/v${APP_VERSION}.md"
           test -s "$RELEASE_NOTES" || { echo "::error::Release notes missing: $RELEASE_NOTES"; exit 1; }
           jq -n \
             --rawfile releaseNotes "$RELEASE_NOTES" \
@@ -374,11 +438,36 @@ jobs:
             > "$MANIFEST"
 
           # Publish the entire APK before making its version visible to clients.
-          scp "${SCP_OPTIONS[@]}" "$APK" "$DEST:$REMOTE_DIR/$APP_APK_NAME"
-          TMP_NAME="version.json.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.tmp"
-          scp "${SCP_OPTIONS[@]}" "$MANIFEST" "$DEST:$REMOTE_DIR/$TMP_NAME"
-          ssh "${SSH_OPTIONS[@]}" "$DEST" "mv -- '$REMOTE_DIR/$TMP_NAME' '$REMOTE_DIR/version.json'"
+          STAGE=".xxwrt-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          scp "${SCP_OPTIONS[@]}" "$APK" "$DEST:$REMOTE_DIR/$STAGE.apk.tmp"
+          scp "${SCP_OPTIONS[@]}" "$MANIFEST" "$DEST:$REMOTE_DIR/$STAGE.json.tmp"
+          MANIFEST_SHA256="$(sha256sum "$MANIFEST" | cut -d' ' -f1)"
+          ssh "${SSH_OPTIONS[@]}" "$DEST" "cd '$REMOTE_DIR' &&
+            echo '$APK_SHA256  $STAGE.apk.tmp' | sha256sum -c - &&
+            echo '$MANIFEST_SHA256  $STAGE.json.tmp' | sha256sum -c - &&
+            mv -- '$STAGE.apk.tmp' '$APP_APK_NAME' &&
+            mv -- '$STAGE.json.tmp' version.json"
+          echo "Verified mirror APK SHA256: $APK_SHA256"
           # Delete only obsolete canonical Material APKs; keep the latest five.
           # Verify version.json and its advertised APK before deleting anything.
           ssh "${SSH_OPTIONS[@]}" "$DEST" "python3 - '$REMOTE_DIR' 5" < "$GITHUB_WORKSPACE/.github/scripts/prune_mirror_apks.py"
           echo "Aliyun mirror published: v${APP_VERSION}; retaining newest five APKs"
+
+      - name: Disconnect NetBird
+        if: always() && steps.netbird.outcome != 'skipped'
+        run: |
+          if command -v netbird >/dev/null; then
+            sudo timeout 20 netbird down || sudo netbird service stop
+          fi
+
+      - name: Check public Lucky download
+        if: env.APP_VERSION != ''
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          URL="https://update.12130812.xyz"
+          curl -fsS --max-time 20 --retry 2 "$URL/version.json" -o "$RUNNER_TEMP/public.json"
+          cmp "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/public.json"
+          curl -fsS --max-time 90 --retry 1 "$URL/$APP_APK_NAME" -o "$RUNNER_TEMP/public.apk"
+          cmp "dist/material-preview/$APP_APK_NAME" "$RUNNER_TEMP/public.apk"
+          echo "Public manifest and APK match the release."
