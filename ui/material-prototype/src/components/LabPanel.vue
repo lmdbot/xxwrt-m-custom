@@ -21,7 +21,7 @@ const props = defineProps({
 const emit = defineEmits([
   'set-profile','set-interval','toggle-cards','toggle-card','move-card','reset-cards',
   'toggle-rpc','clear-rpc','copy-rpc','toggle-health','check-health','reset-all',
-  'icon-select','icon-upload','icon-pin-shortcut'
+  'icon-select','icon-upload','icon-pin-shortcut','icon-pin-widget'
 ])
 const resetConfirmation = ref(false)
 const iconFileInput = ref(null)
@@ -141,6 +141,13 @@ const rpcColor = result=>result==='success'?'success':result==='error'?'error':'
           <strong>我的图片</strong><small>应用内 / 桌面快捷方式</small>
           <v-icon v-if="iconChoice==='custom'" class="lab-icon-selected" icon="mdi-check-circle" color="primary" size="19"/>
         </button>
+      </div>
+      <div v-if="iconIsNative && iconChoice === 'figurine'" class="lab-figurine">
+        <strong>桌面仍有底色？</strong>
+        <p class="lab-note">使用吐司时，在吐司里找到 XX-WRT管理器，选「更换图标 → 图标包 → XX-WRT管理器」。选中透明图，保持自选导入图的底板关闭，再导出并应用吐司个性版。</p>
+        <p class="lab-note">不想改图标包，也可以添加独立的 1×1 透明小组件。点按即可打开应用，原图标会保留。</p>
+        <v-btn variant="tonal" size="small" color="primary" prepend-icon="mdi-widgets-outline"
+          :disabled="iconBusy || iconUploading" @click="emit('icon-pin-widget')">添加透明小组件</v-btn>
       </div>
       <input ref="iconFileInput" type="file" accept="image/png,image/jpeg,image/webp"
         class="lab-icon-file-input" aria-label="上传应用图标图片" @change="handleIconFile"/>
@@ -290,6 +297,8 @@ const rpcColor = result=>result==='success'?'success':result==='error'?'error':'
 .lab-icon-option .lab-icon-selected{position:absolute;top:7px;right:7px}
 .lab-icon-option:focus-visible{outline:2px solid rgb(var(--v-theme-primary));outline-offset:2px}
 .lab-icon-option:disabled{opacity:.65;cursor:not-allowed}
+.lab-figurine{margin-top:14px;font-size:13px}
+.lab-figurine .lab-note{margin:5px 0 9px;font-size:12px}
 .lab-icon-file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .lab-icon-error{color:rgb(var(--v-theme-error))}
 .lab-profile-toggle{display:flex;width:100%;margin-top:12px}

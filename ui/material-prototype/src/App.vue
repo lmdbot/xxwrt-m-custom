@@ -202,7 +202,7 @@ async function selectAppIcon(id) {
     appIconMessage.value = id === 'custom'
       ? '图片已应用到应用内；如需出现在手机桌面，请点击添加自定义桌面快捷方式'
       : isNative
-        ? '已切换桌面预置图标；桌面启动器可能需要片刻刷新'
+        ? (id === 'figurine' ? '已选择拟物图标。桌面有底色时，请按上方说明在吐司中单独替换。' : '已切换桌面预置图标；桌面启动器可能需要片刻刷新')
         : '已切换应用内图标；网页版不能更改手机桌面图标'
   } catch (error) { appIconMessage.value = '切换失败：' + shortError(error) }
   finally { appIconBusy.value = false }
@@ -214,6 +214,16 @@ function uploadAppIcon(dataUrl) {
   }
   customAppIconSrc.value = dataUrl
   void selectAppIcon('custom')
+}
+async function pinFigurineWidget() {
+  if (!isNative || appIconBusy.value) return
+  appIconBusy.value = true
+  try {
+    await LauncherIcon.pinFigurineWidget()
+    appIconMessage.value = '请在桌面弹窗中确认添加。若未弹窗，可在桌面小组件中搜索「XX-WRT 透明图标」。'
+  } catch (error) {
+    appIconMessage.value = shortError(error)
+  } finally { appIconBusy.value = false }
 }
 async function pinCustomAppIcon() {
   if (!isNative || !customAppIconSrc.value || appIconBusy.value) return
@@ -3079,7 +3089,7 @@ onUnmounted(() => {
                 @toggle-health="value => applyLabSettings({ healthEnabled:value })"
                 @check-health="runLabHealthCheck" @reset-all="resetLabAll"
                 @icon-select="selectAppIcon" @icon-upload="uploadAppIcon"
-                @icon-pin-shortcut="pinCustomAppIcon"/>
+                @icon-pin-shortcut="pinCustomAppIcon" @icon-pin-widget="pinFigurineWidget"/>
             </template>
 
             <template v-else-if="settingsCategory === 'help'">

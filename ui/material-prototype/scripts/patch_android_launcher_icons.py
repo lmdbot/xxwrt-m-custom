@@ -21,6 +21,45 @@ ALIASES = (
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.]+);", re.M)
 
 
+def install_icon_resources(base, native, package, application, alias):
+    """Expose one icon to compatible pickers, without adding a launcher entry."""
+    # Tusi IconSources.installedPacks queries this action. Only the figurine
+    # alias advertises it, so selecting any other preset disables discovery.
+    discovery = ET.SubElement(alias, "intent-filter")
+    ET.SubElement(discovery, "action", {A("name"): "org.adw.ActivityStarter.THEMES"})
+    ET.SubElement(discovery, "category", {A("name"): "android.intent.category.DEFAULT"})
+
+    name = "xxwrt_figurine"
+    component = f"ComponentInfo{{{package}/{package}{alias.get(A('name'))}}}"
+    mapping = ET.Element("resources")
+    ET.SubElement(mapping, "item", component=component, drawable=name)
+    catalog = ET.Element("resources")
+    ET.SubElement(catalog, "item", name="XX-WRT 拟物无边框", drawable=name)
+    for folder in (base / "res/xml", base / "assets"):
+        folder.mkdir(parents=True, exist_ok=True)
+        for index, data in (("appfilter", mapping), ("drawable", catalog)):
+            ET.ElementTree(data).write(folder / f"{index}.xml", encoding="utf-8", xml_declaration=True)
+
+    # Give pickers the original transparent drawable directly, without a
+    # launcher mask, wrapper or density-dependent downsampling.
+    art = base / "res/drawable-nodpi" / f"{name}.webp"
+    art.parent.mkdir(parents=True, exist_ok=True)
+    art.write_bytes((ROOT / "assets/icons/router-figurine.webp").read_bytes())
+    for path in ("layout/router_icon_widget.xml", "xml/router_icon_widget_info.xml"):
+        dest = base / "res" / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((native / "res" / path).read_bytes())
+    receiver = ET.SubElement(application, "receiver", {
+        A("name"): ".RouterIconWidget", A("exported"): "false",
+        A("label"): "XX-WRT 透明图标",
+    })
+    intent = ET.SubElement(receiver, "intent-filter")
+    ET.SubElement(intent, "action", {A("name"): "android.appwidget.action.APPWIDGET_UPDATE"})
+    ET.SubElement(receiver, "meta-data", {
+        A("name"): "android.appwidget.provider", A("resource"): "@xml/router_icon_widget_info",
+    })
+
+
 def patch(android=ROOT / "android", native=ROOT / "native"):
     base = android / "app/src/main"
     main_path = next(iter((base / "java").glob("**/MainActivity.java")), None)
@@ -42,6 +81,7 @@ def patch(android=ROOT / "android", native=ROOT / "native"):
     for filename, destination in (
         ("LauncherIconPlugin.java", native_path),
         ("WaterMotionPlugin.java", water_path),
+        ("RouterIconWidget.java", main_path.with_name("RouterIconWidget.java")),
     ):
         source = (native / filename).read_text(encoding="utf-8")
         if not source.startswith("package __PACKAGE__;"):
@@ -86,6 +126,8 @@ def patch(android=ROOT / "android", native=ROOT / "native"):
         intent = ET.SubElement(alias, "intent-filter")
         ET.SubElement(intent, "action", {A("name"): "android.intent.action.MAIN"})
         ET.SubElement(intent, "category", {A("name"): "android.intent.category.LAUNCHER"})
+        if name == "LauncherFigurine":
+            install_icon_resources(base, native, match.group(1), application, alias)
     ET.ElementTree(root).write(manifest, encoding="utf-8", xml_declaration=True)
     return (main_path, native_path, manifest)
 

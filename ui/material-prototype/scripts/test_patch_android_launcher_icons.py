@@ -79,6 +79,35 @@ class LauncherIconPatcherTest(unittest.TestCase):
                 launch = alias.find("intent-filter")
                 self.assertEqual(launch.find("action").get(A("name")), "android.intent.action.MAIN")
                 self.assertEqual(launch.find("category").get(A("name")), "android.intent.category.LAUNCHER")
+            # Follow Tusi IconSources: resolve the theme action, parse the
+            # component mapping and load the named drawable without a wrapper.
+            theme = "org.adw.ActivityStarter.THEMES"
+            providers = [a for a in aliases if any(
+                x.get(A("name")) == theme for x in a.findall("intent-filter/action"))]
+            self.assertEqual(providers, [aliases[-1]])
+            package = "com.lmdbot.xxwrt.materialpreview"
+            for index in ("appfilter", "drawable"):
+                xml = src / "res/xml" / (index + ".xml")
+                self.assertEqual(xml.read_bytes(), (src / "assets" / xml.name).read_bytes())
+                items = ET.parse(xml).findall("item")
+                self.assertEqual(len(items), 1)
+                self.assertEqual(items[0].get("drawable"), "xxwrt_figurine")
+                if index == "appfilter":
+                    self.assertEqual(items[0].get("component"),
+                                     f"ComponentInfo{{{package}/{package}.LauncherFigurine}}")
+            self.assertEqual((src / "res/drawable-nodpi/xxwrt_figurine.webp").read_bytes(),
+                             (ROOT / "assets/icons/router-figurine.webp").read_bytes())
+            receiver = application.find("receiver")
+            self.assertEqual(receiver.get(A("exported")), "false")
+            self.assertEqual(receiver.get(A("name")), ".RouterIconWidget")
+            self.assertEqual(receiver.find("meta-data").get(A("resource")), "@xml/router_icon_widget_info")
+            info = ET.parse(src / "res/xml/router_icon_widget_info.xml").getroot()
+            self.assertEqual([info.get(A(k)) for k in ("targetCellWidth", "targetCellHeight")], ["1", "1"])
+            self.assertEqual(info.get(A("updatePeriodMillis")), "0")
+            view = ET.parse(src / "res/layout/router_icon_widget.xml").getroot()
+            self.assertEqual(view.get(A("src")), "@drawable/xxwrt_figurine")
+            self.assertEqual(view.get(A("background")), "@android:color/transparent")
+            self.assertIn("MainActivity.class", main.with_name("RouterIconWidget.java").read_text())
             with self.assertRaises(RuntimeError):
                 patch(native, ROOT / "native")
 

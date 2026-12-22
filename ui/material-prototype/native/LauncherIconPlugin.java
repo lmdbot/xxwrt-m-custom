@@ -1,5 +1,6 @@
 package __PACKAGE__;
 
+import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -70,6 +71,30 @@ public class LauncherIconPlugin extends Plugin {
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Android 桌面图标切换失败：" + error.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pinFigurineWidget(PluginCall call) {
+        final String manual = "请长按桌面空白处，在小组件中搜索「XX-WRT 透明图标」并添加";
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            call.reject(manual);
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                AppWidgetManager widgets = AppWidgetManager.getInstance(getContext());
+                ComponentName provider = new ComponentName(getContext(), RouterIconWidget.class);
+                if (widgets == null || !widgets.isRequestPinAppWidgetSupported()
+                        || !widgets.requestPinAppWidget(provider, null, null)) {
+                    call.reject(manual);
+                    return;
+                }
+                // Launcher confirmation is still required.
+                call.resolve();
+            } catch (RuntimeException error) {
+                call.reject(manual);
             }
         });
     }
