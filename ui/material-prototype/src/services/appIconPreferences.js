@@ -9,7 +9,8 @@ export const DEFAULT_APP_ICON = 'anime'
 export const APP_ICON_PRESETS = Object.freeze([
   { id:'anime', title:'二次元（默认）', description:'当前 XX-WRT 图标' },
   { id:'classic', title:'XX-WRT M 经典版', description:'从旧版项目提取的蓝色图标' },
-  { id:'openwrt', title:'OpenWrt 标识', description:'从旧版项目提取的 OpenWrt 图标' }
+  { id:'openwrt', title:'OpenWrt 标识', description:'从旧版项目提取的 OpenWrt 图标' },
+  { id:'figurine', title:'拟物无边框', description:'透明背景的立体路由器少女' }
 ])
 export const MAX_CUSTOM_ICON_DATA_BYTES = 1024 * 1024
 

@@ -22,8 +22,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "LauncherIcon")
 public class LauncherIconPlugin extends Plugin {
-    private static final String[] IDS = {"anime", "classic", "openwrt"};
-    private static final String[] ALIASES = {"LauncherAnime", "LauncherClassic", "LauncherOpenWrt"};
+    private static final String[] IDS = {"anime", "classic", "openwrt", "figurine"};
+    private static final String[] ALIASES = {"LauncherAnime", "LauncherClassic", "LauncherOpenWrt", "LauncherFigurine"};
     private static final int MAX_IMAGE_BYTES = 1024 * 1024;
 
     private ComponentName aliasAt(int index) {

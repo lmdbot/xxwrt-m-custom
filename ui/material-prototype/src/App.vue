@@ -7,7 +7,7 @@ import { getDownloadDisplay } from './services/downloadDisplay.js'
 import { createWaterSlosh } from './services/waterSlosh.js'
 import { waterSurfacePath } from './services/waterSurfacePath.js'
 import {
-  APP_ICON_PRESETS, DEFAULT_APP_ICON, loadAppIconChoice,
+  APP_ICON_PRESETS, DEFAULT_APP_ICON, loadAppIconChoice, validIconChoice,
   loadCustomAppIcon, saveAppIconChoice, storeCustomAppIcon
 } from './services/appIconPreferences.js'
 import classicAppIconBase64 from '../assets/icons/xxwrtm-classic.png.b64?raw'
@@ -54,6 +54,7 @@ import OpenSourceLicensesDialog from './components/OpenSourceLicensesDialog.vue'
 import AboutPage from './components/AboutPage.vue'
 import LabPanel from './components/LabPanel.vue'
 import appIcon from '../assets/qwrt-chibi-openwrt-router.webp'
+import figurineIcon from '../assets/icons/router-figurine.webp'
 import { LANGUAGES, mountLocalization, savedLanguage, persistLanguage } from './services/localization.js'
 import TerminalDeviceCard from './components/TerminalDeviceCard.vue'
 import { readTerminalSettings, selectTerminalQosBackend, saveTerminalStaticIP, saveTerminalRateLimit, saveHqosGlobal } from './services/terminalManagement.js'
@@ -172,11 +173,13 @@ const loginIgnoreTls = ref(false)
 const isNative = Capacitor.isNativePlatform()
 const UiChrome = registerPlugin('UiChrome')
 const LauncherIcon = registerPlugin('LauncherIcon')
-const appIconChoices = APP_ICON_PRESETS.map(item => ({
-  ...item,
-  src:item.id === 'anime' ? appIcon
-    : 'data:image/png;base64,' + (item.id === 'classic' ? classicAppIconBase64.trim() : openwrtAppIconBase64.trim())
-}))
+const appIconSources = {
+  anime: appIcon,
+  classic: 'data:image/png;base64,' + classicAppIconBase64.trim(),
+  openwrt: 'data:image/png;base64,' + openwrtAppIconBase64.trim(),
+  figurine: figurineIcon
+}
+const appIconChoices = APP_ICON_PRESETS.map(item => ({ ...item, src: appIconSources[item.id] }))
 const appIconChoice = ref(loadAppIconChoice(localStorage))
 const customAppIconSrc = ref(loadCustomAppIcon(localStorage) || '')
 const appIconBusy = ref(false)
@@ -186,7 +189,7 @@ const currentAppIconSrc = computed(() =>
     : appIconChoices.find(item => item.id === appIconChoice.value)?.src || appIcon
 )
 async function selectAppIcon(id) {
-  if (appIconBusy.value || !['anime','classic','openwrt','custom'].includes(id)) return
+  if (appIconBusy.value || !validIconChoice(id)) return
   if (id === 'custom' && !customAppIconSrc.value) {
     appIconMessage.value = '请先上传一张图片'
     return
@@ -3100,6 +3103,7 @@ onUnmounted(() => {
             </template>
             <template v-else-if="settingsCategory === 'about'">
               <AboutPage :installed-version="installedVersion" :installed-build="installedBuild" :icon-src="currentAppIconSrc"
+                :borderless-icon="appIconChoice === 'figurine'"
                 :update-state="{
                   latestRelease, available: updateAvailable, checking: updateChecking,
                   checked: updateChecked, error: updateError, notice: updateNotice,
@@ -3127,7 +3131,8 @@ onUnmounted(() => {
             <header class="v3-me-profile">
               <button type="button" class="v3-me-about-entry"
                 aria-label="打开关于 XX-WRT、版本更新与反馈" @click="openMoreSection('about')">
-                <img class="more-app-icon" :src="currentAppIconSrc" alt="XX-WRT 应用图标" width="64" height="64"/>
+                <img class="more-app-icon" :class="{ 'is-borderless': appIconChoice === 'figurine' }"
+                  :src="currentAppIconSrc" alt="XX-WRT 应用图标" width="64" height="64"/>
                 <span class="v3-me-profile-copy">
                   <strong class="v3-me-profile-title">XX-WRT 管理器</strong>
                   <span class="v3-me-profile-version">v{{ installedVersion }} · OpenWrt / QWRT</span>

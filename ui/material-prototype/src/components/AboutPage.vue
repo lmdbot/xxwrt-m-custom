@@ -7,6 +7,7 @@ import developerAvatar from '../../assets/developer-avatar.webp'
 const props = defineProps({
   installedVersion: { type: String, required: true },
   iconSrc: { type:String, default:'' },
+  borderlessIcon: Boolean,
   installedBuild: { type: String, default: '' },
   updateState: { type: Object, required: true }
 })
@@ -67,7 +68,8 @@ const updateStatusIcon = computed(() => {
 <template>
   <div class="about-page" data-testid="about-page">
     <header class="about-hero">
-      <img class="about-app-icon" :src="iconSrc || appIcon" alt="XX-WRT 应用图标" width="104" height="104"/>
+      <img class="about-app-icon" :class="{ 'is-borderless': borderlessIcon }"
+        :src="iconSrc || appIcon" alt="XX-WRT 应用图标" width="104" height="104"/>
       <h2 class="about-app-name">XX-WRT</h2>
       <div class="about-version-actions">
         <button type="button" class="about-version-pill" aria-label="查看应用版本详情"
@@ -205,6 +207,7 @@ const updateStatusIcon = computed(() => {
 .about-page{width:100%;max-width:680px;margin:0 auto;padding:0 0 22px;color:rgb(var(--v-theme-on-surface))}
 .about-hero{display:flex;align-items:center;flex-direction:column;text-align:center;padding:22px 12px 20px}
 .about-app-icon{display:block;width:104px;height:104px;object-fit:contain;border-radius:24px;box-shadow:0 8px 22px rgba(17,43,78,.13)}
+.about-app-icon.is-borderless{border-radius:0;box-shadow:none}
 .about-app-name{font-size:30px;font-weight:750;line-height:1.25;letter-spacing:-.7px;margin:18px 0 8px}
 .about-version-actions{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;column-gap:6px;row-gap:8px;max-width:100%}
 .about-version-pill{display:inline-flex;align-items:center;gap:5px;border:0;border-radius:99px;background:rgba(var(--v-theme-primary),.12);color:rgb(var(--v-theme-primary));font-family:inherit;line-height:1.5;font-size:12px;font-weight:650;padding:7px 11px;min-height:34px;cursor:pointer}

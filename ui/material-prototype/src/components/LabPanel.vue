@@ -128,7 +128,7 @@ const rpcColor = result=>result==='success'?'success':result==='error'?'error':'
           :class="{ 'is-selected': iconChoice === item.id }"
           :aria-pressed="iconChoice === item.id" :disabled="iconBusy || iconUploading"
           @click="emit('icon-select',item.id)">
-          <img :src="item.src" :alt="item.title" width="66" height="66"/>
+          <img :src="item.src" :class="{ 'is-borderless': item.id === 'figurine' }" :alt="item.title" width="66" height="66"/>
           <strong>{{ item.title }}</strong>
           <small>{{ item.description }}</small>
           <v-icon v-if="iconChoice===item.id" class="lab-icon-selected" icon="mdi-check-circle" color="primary" size="19"/>
@@ -284,6 +284,7 @@ const rpcColor = result=>result==='success'?'success':result==='error'?'error':'
 .lab-icon-option{appearance:none;-webkit-appearance:none;position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px 11px;border:1px solid var(--ui-border);border-radius:13px;background:var(--ui-surface);color:var(--ui-text);cursor:pointer;text-align:center}
 .lab-icon-option.is-selected{border:2px solid rgb(var(--v-theme-primary));padding:13px 7px 10px;background:rgba(var(--v-theme-primary),.05)}
 .lab-icon-option img{width:66px;height:66px;border-radius:16px;object-fit:contain;background:rgba(var(--v-theme-primary),.06)}
+.lab-icon-option img.is-borderless{border-radius:0;background:transparent}
 .lab-icon-option strong{font-size:12px;line-height:1.45;font-weight:700}
 .lab-icon-option small{font-size:10px;line-height:1.5;color:var(--ui-muted)}
 .lab-icon-option .lab-icon-selected{position:absolute;top:7px;right:7px}

@@ -16,9 +16,14 @@ function storage() {
 }
 const smallPng='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/zd0AAAAASUVORK5CYII='
 
-test('built-in icon choices include the original anime and old archive styles',()=>{
-  assert.deepEqual(APP_ICON_PRESETS.map(x=>x.id),['anime','classic','openwrt'])
+test('the borderless figurine is optional and existing preset IDs are unchanged',()=>{
+  assert.deepEqual(APP_ICON_PRESETS.map(x=>x.id),['anime','classic','openwrt','figurine'])
   assert.equal(DEFAULT_APP_ICON,'anime')
+  const s=storage()
+  assert.equal(saveAppIconChoice(s,'figurine'),true)
+  assert.equal(loadAppIconChoice(s),'figurine')
+  assert.equal(resetAppIconPreferences(s),true)
+  assert.equal(loadAppIconChoice(s),DEFAULT_APP_ICON)
 })
 test('selection persists, malformed inputs fall back safely',()=>{
   const s=storage()

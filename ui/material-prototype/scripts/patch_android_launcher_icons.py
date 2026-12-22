@@ -16,6 +16,7 @@ ALIASES = (
     ("LauncherAnime", "ic_launcher", True),
     ("LauncherClassic", "ic_launcher_classic", False),
     ("LauncherOpenWrt", "ic_launcher_openwrt", False),
+    ("LauncherFigurine", "ic_launcher_figurine", False),
 )
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.]+);", re.M)
 

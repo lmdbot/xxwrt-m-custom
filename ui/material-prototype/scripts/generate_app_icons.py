@@ -81,14 +81,18 @@ def framed_icon(source: Image.Image, size: int, art_scale: float) -> Image.Image
 
 
 def generate_alternative_icons():
-    """Generate built-in preset aliases from source icons extracted from XX-WRTM.7z."""
+    """Generate legacy and adaptive launcher resources for each optional preset."""
     variants = [
-        ("classic", "xxwrtm-classic", "1876c0783157698b4eeeb0f540196d348e2301897776688d6c61b02cf730e6f9", "#1265cf"),
-        ("openwrt", "openwrt-brand", "d68692131e9935d8e68e96d2b83cdad24cdc99fc18cee20ae149b1993ec4c840", "#e6f6ff"),
+        ("classic", "xxwrtm-classic.png.b64", "1876c0783157698b4eeeb0f540196d348e2301897776688d6c61b02cf730e6f9", "#1265cf", .65),
+        ("openwrt", "openwrt-brand.png.b64", "d68692131e9935d8e68e96d2b83cdad24cdc99fc18cee20ae149b1993ec4c840", "#e6f6ff", .53),
+        # Keep the router feet and hair inside the circular launcher mask.
+        ("figurine", "router-figurine.webp", "461f04ded959f8ebe3dec657ca21e946b33af2745871b754a26c373ac40ae010", "#00000000", .51),
     ]
-    for icon_id, filename, digest, background in variants:
-        source_file = ROOT / "assets" / "icons" / (filename + ".png.b64")
-        raw = base64.b64decode(source_file.read_text().strip(), validate=True)
+    for icon_id, filename, digest, background, scale in variants:
+        source_file = ROOT / "assets" / "icons" / filename
+        raw = source_file.read_bytes()
+        if source_file.suffix == ".b64":
+            raw = base64.b64decode(raw.strip(), validate=True)
         if hashlib.sha256(raw).hexdigest() != digest:
             raise SystemExit(f"Preset launcher asset invalid or changed: {source_file}")
         source = Image.open(BytesIO(raw)).convert("RGBA")
@@ -105,7 +109,7 @@ def generate_alternative_icons():
             icon.alpha_composite(art, (pad, pad))
             write_png(icon, RES / f"mipmap-{density}" / f"ic_launcher_{icon_id}.png")
         for density, pixels in ADAPTIVE_SIZES.items():
-            foreground = framed_icon(source, pixels, .65 if icon_id == "classic" else .53)
+            foreground = framed_icon(source, pixels, scale)
             write_png(foreground, RES / f"mipmap-{density}" / f"ic_launcher_{icon_id}_foreground.png")
         xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -194,7 +198,7 @@ def main():
         f'<resources><color name="qwrt_launcher_background">{ADAPTIVE_BACKGROUND}</color></resources>\n'
     )
     generate_alternative_icons()
-    print("OpenWrt chibi default + extracted XX-WRT M / OpenWrt preset icons")
+    print("OpenWrt chibi default + XX-WRT M / OpenWrt / figurine preset icons")
 
 
 if __name__ == "__main__":

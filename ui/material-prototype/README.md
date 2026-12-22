@@ -6,9 +6,10 @@
 
 - Material 包名：`com.lmdbot.xxwrt.materialpreview`
 - Material 应用名称：`XX-WRT管理器`
-- 版本：`3.0.50`（Android versionCode `3000050`）
+- 版本：`3.0.51`（Android versionCode `3000051`）
 - 与旧版 UniApp `XX-WRT M` 的 Android package ID 不同，可同时安装。
 - 保留 Material 主线应用信息与 Capacitor 构建流程；启动器图标使用蓝色二次元 Q 版 OpenWrt 路由器少女设计，并提供传统、圆形及自适应图标。
+- 在「我的 → 设置 → 实验室 → 自定义应用图标」可切换二次元（默认）、XX-WRT M 经典版、OpenWrt 标识和拟物无边框。
 - 正式 APK 使用 `XX-WRT-Material-vx.x.x.apk` 命名，构建版本自动取自 `package.json`。
 - `main` 提供正式发布渠道；`feature/material-ui` 提供预发布测试包。
 
