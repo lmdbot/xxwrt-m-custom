@@ -16,7 +16,7 @@ ALIASES = (
     ("LauncherAnime", "ic_launcher", True),
     ("LauncherClassic", "ic_launcher_classic", False),
     ("LauncherOpenWrt", "ic_launcher_openwrt", False),
-    ("LauncherFigurine", "ic_launcher_figurine", False),
+    ("LauncherFigurine", "ic_launcher_figurine_cutout", False),
 )
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.]+);", re.M)
 
@@ -81,6 +81,8 @@ def patch(android=ROOT / "android", native=ROOT / "native"):
             A("icon"): "@mipmap/" + drawable,
             A("label"): "@string/app_name",
         })
+        if name == "LauncherFigurine":
+            alias.set(A("roundIcon"), "@mipmap/" + drawable)
         intent = ET.SubElement(alias, "intent-filter")
         ET.SubElement(intent, "action", {A("name"): "android.intent.action.MAIN"})
         ET.SubElement(intent, "category", {A("name"): "android.intent.category.LAUNCHER"})

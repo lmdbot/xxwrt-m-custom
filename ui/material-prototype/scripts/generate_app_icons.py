@@ -80,13 +80,28 @@ def framed_icon(source: Image.Image, size: int, art_scale: float) -> Image.Image
     return canvas
 
 
+def generate_figurine_icon():
+    """Keep the cutout as a standalone bitmap, including on API 26+."""
+    raw = (ROOT / "assets/icons/router-figurine.webp").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "461f04ded959f8ebe3dec657ca21e946b33af2745871b754a26c373ac40ae010":
+        raise SystemExit("Unexpected figurine artwork")
+    source = Image.open(BytesIO(raw)).convert("RGBA")
+    # Transparent adaptive backgrounds can render as a solid black tile.
+    # Remove v3.0.51 outputs when reusing an existing Capacitor project.
+    (RES / "mipmap-anydpi-v26/ic_launcher_figurine.xml").unlink(missing_ok=True)
+    (RES / "values/qwrt_launcher_figurine_colors.xml").unlink(missing_ok=True)
+    for density, size in SIZES.items():
+        target = RES / f"mipmap-{density}"
+        (target / "ic_launcher_figurine.png").unlink(missing_ok=True)
+        (target / "ic_launcher_figurine_foreground.png").unlink(missing_ok=True)
+        write_png(framed_icon(source, size, LEGACY_ART_SCALE), target / "ic_launcher_figurine_cutout.png")
+
+
 def generate_alternative_icons():
     """Generate legacy and adaptive launcher resources for each optional preset."""
     variants = [
         ("classic", "xxwrtm-classic.png.b64", "1876c0783157698b4eeeb0f540196d348e2301897776688d6c61b02cf730e6f9", "#1265cf", .65),
         ("openwrt", "openwrt-brand.png.b64", "d68692131e9935d8e68e96d2b83cdad24cdc99fc18cee20ae149b1993ec4c840", "#e6f6ff", .53),
-        # Keep the router feet and hair inside the circular launcher mask.
-        ("figurine", "router-figurine.webp", "461f04ded959f8ebe3dec657ca21e946b33af2745871b754a26c373ac40ae010", "#00000000", .51),
     ]
     for icon_id, filename, digest, background, scale in variants:
         source_file = ROOT / "assets" / "icons" / filename
@@ -198,6 +213,18 @@ def main():
         f'<resources><color name="qwrt_launcher_background">{ADAPTIVE_BACKGROUND}</color></resources>\n'
     )
     generate_alternative_icons()
+    generate_figurine_icon()
+    # A same-name XML in anydpi-v26 takes precedence over the transparent PNGs.
+    if any(RES.glob("mipmap*/ic_launcher_figurine_cutout.xml")):
+        raise SystemExit("Unexpected adaptive override for the figurine icon")
+    for density, size in SIZES.items():
+        path = RES / f"mipmap-{density}/ic_launcher_figurine_cutout.png"
+        with Image.open(path) as bitmap:
+            alpha = bitmap.getchannel("A")
+            if (bitmap.size != (size, size) or alpha.getextrema() != (0, 255)
+                    or alpha.getpixel((size // 8, size // 8)) != 0
+                    or alpha.getpixel((size // 2, size // 2)) < 240):
+                raise SystemExit(f"Invalid transparent launcher bitmap: {path}")
     print("OpenWrt chibi default + XX-WRT M / OpenWrt / figurine preset icons")
 
 

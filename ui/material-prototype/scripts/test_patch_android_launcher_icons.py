@@ -71,7 +71,8 @@ class LauncherIconPatcherTest(unittest.TestCase):
             self.assertEqual([a.get(A("enabled")) for a in aliases], ["true","false","false","false"])
             self.assertEqual([a.get(A("icon")) for a in aliases],
                              ["@mipmap/ic_launcher","@mipmap/ic_launcher_classic",
-                              "@mipmap/ic_launcher_openwrt","@mipmap/ic_launcher_figurine"])
+                              "@mipmap/ic_launcher_openwrt","@mipmap/ic_launcher_figurine_cutout"])
+            self.assertEqual(aliases[-1].get(A("roundIcon")), aliases[-1].get(A("icon")))
             self.assertEqual(application.find("activity").findall("intent-filter")[0]
                              .find("action").get(A("name")), "some.other.ACTION")
             for alias in aliases:
