@@ -24,6 +24,13 @@ class LauncherIconPatcherTest(unittest.TestCase):
                 self.assertTrue(raw.startswith(bytes([137,80,78,71,13,10,26,10])))
                 self.assertEqual(hashlib.sha256(raw).hexdigest(), sha)
 
+    def test_figurine_is_the_bundled_transparent_webp(self):
+        raw = (ROOT / "assets/icons/router-figurine.webp").read_bytes()
+        self.assertEqual(raw[8:16], b"WEBPVP8X")
+        self.assertTrue(raw[20] & 0x10, "WebP alpha channel is required")
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "461f04ded959f8ebe3dec657ca21e946b33af2745871b754a26c373ac40ae010")
+
     def test_launcher_aliases_replace_only_default_main_launcher(self):
         with tempfile.TemporaryDirectory() as tmp:
             native = Path(tmp) / "android"
@@ -58,12 +65,13 @@ class LauncherIconPatcherTest(unittest.TestCase):
             tree = ET.parse(manifest)
             application = tree.getroot().find("application")
             aliases = application.findall("activity-alias")
-            self.assertEqual(len(aliases), 3)
+            self.assertEqual(len(aliases), 4)
             self.assertEqual([a.get(A("name")) for a in aliases],
-                             [".LauncherAnime", ".LauncherClassic", ".LauncherOpenWrt"])
-            self.assertEqual([a.get(A("enabled")) for a in aliases], ["true","false","false"])
+                             [".LauncherAnime", ".LauncherClassic", ".LauncherOpenWrt", ".LauncherFigurine"])
+            self.assertEqual([a.get(A("enabled")) for a in aliases], ["true","false","false","false"])
             self.assertEqual([a.get(A("icon")) for a in aliases],
-                             ["@mipmap/ic_launcher","@mipmap/ic_launcher_classic","@mipmap/ic_launcher_openwrt"])
+                             ["@mipmap/ic_launcher","@mipmap/ic_launcher_classic",
+                              "@mipmap/ic_launcher_openwrt","@mipmap/ic_launcher_figurine"])
             self.assertEqual(application.find("activity").findall("intent-filter")[0]
                              .find("action").get(A("name")), "some.other.ACTION")
             for alias in aliases:
