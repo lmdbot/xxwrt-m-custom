@@ -190,7 +190,9 @@ export async function collectAp(api, config, pairing = false) {
     if (status !== 0 && status !== '0') {
       // Some uhttpd builds hide missing objects behind an access error.
       // Probe without credentials. Never retry an SSH request via a different backend.
-      if (method === 'info' && [3,4,6,-32003,-32601].includes(Number(status))) return null
+      if (method === 'info' && [3,4,6,-32000,-32003,-32601].includes(Number(status))) return null
+      if (Number(status) === -32000 && stage === '准备采集')
+        failed('未找到可用的 AP 采集接口，请在主路由安装 AP 采集插件并重新登录 · RPC -32000')
       if ([6,-32003].includes(Number(status))) {
         if (object === plugin) failed(label + '权限不足，请使用获准访问 xxwrt-ap 的账号重新登录 · RPC ' + status)
         failed(label + '权限不足 · RPC ' + status + '。尚未连接 AP。请在主路由安装 AP 采集插件，已安装请确认账号具有 xxwrt-ap 权限并重新登录。')
@@ -219,7 +221,7 @@ export async function collectAp(api, config, pairing = false) {
   if (info && info.version !== 1) failed('请更新主路由 AP 采集插件')
   const output = info ? await collectWithPlugin(rpc, {ip, password, pin}) :
     await collectWithFile(rpc, {ip, password, pin})
-  return parseOutput(output, ip, pin)
+  return parseOutput(output, ip, pin, info?.revision || 1)
 }
 
 async function collectWithFile(rpc, {ip, password, pin}) {
@@ -260,16 +262,30 @@ async function collectWithFile(rpc, {ip, password, pin}) {
   return output
 }
 
-async function parseOutput(output, ip, pin) {
+async function parseOutput(output, ip, pin, revision) {
   const boundary = output.indexOf('\n')
-  const actual = output.slice(0, boundary).trim()
-  if (actual === 'KEY') failed('SSH 主机密钥不匹配，请核实 AP 身份后移除并重新配对')
-  if (actual === 'CLOSED') failed('AP 关闭了 SSH 连接，请检查 root 密码及 AP 登录限制')
-  if (actual === 'AUTH') failed('SSH 认证失败，请检查 root 密码和 dbclient 密码认证支持')
-  if (actual === 'ALGO') failed('主路由与 AP 的 SSH 算法不兼容，请检查固件版本')
-  if (actual === 'CONNECT' || /^SSH (124|137|143)$/.test(actual)) failed('SSH 连接失败或超时，请检查 AP 的 IP 和 22 端口')
-  if (/^SSH \d+$/.test(actual)) failed('主路由连接 AP 失败（' + actual + '）')
-  if (boundary < 0 || !validPin(actual, ip) || (pin && actual !== pin)) failed('无法验证 AP 主机密钥')
+  const header = (boundary < 0 ? output : output.slice(0, boundary)).trim()
+  if (header === 'KEY') failed('SSH 主机密钥不匹配，请核实 AP 身份后移除并重新配对')
+  if (header === 'CLOSED') failed('AP 关闭了 SSH 连接，请检查 root 密码及 AP 登录限制')
+  if (header === 'AUTH') failed('SSH 认证失败，请检查 root 密码和 dbclient 密码认证支持')
+  if (header === 'ALGO') failed('主路由与 AP 的 SSH 算法不兼容，请检查固件版本')
+  if (header === 'CONNECT' || /^SSH (124|137|143)$/.test(header)) failed('SSH 连接失败或超时，请检查 AP 的 IP 和 22 端口')
+  if (/^SSH \d+$/.test(header)) failed('主路由连接 AP 失败（' + header + '）')
+  if (header === 'STORAGE') failed('主路由无法保存 AP 采集结果，请检查临时目录')
+  const update = '请在主路由更新 AP 采集插件后重试'
+  if (header === 'NOPIN') failed('主路由未记录 AP 主机密钥。' + (revision < 2 ? update :
+    '请检查主路由的 dbclient 是否支持写入 known_hosts，或安装 openssh-keyscan'))
+  if (header === 'KEYFORMAT' || !header || boundary < 0)
+    failed('主路由未返回完整的 AP 主机密钥。' + (revision < 2 ? update : '请检查主路由的 SSH 客户端'))
+
+  // Older collectors send the first known_hosts line verbatim. Only parse
+  // that header, never a key-like string from the remote wireless data.
+  const [host, algorithm, key] = header.split(/[ \t]+/)
+  if (![ip, ip + ':22', '[' + ip + ']:22'].includes(host))
+    failed('AP 主机密钥记录的地址与配置不符，请核实 AP 地址')
+  const actual = [ip, algorithm, key].join(' ')
+  if (!validPin(actual, ip)) failed('AP 主机密钥格式异常。' + (revision < 2 ? update : '请检查主路由的 SSH 客户端'))
+  if (pin && actual !== pin) failed('SSH 主机密钥不匹配，请核实 AP 身份后移除并重新配对')
   try {
     const raw = await decode(output.slice(boundary + 1))
     return {pin:actual, ...parseApSnapshot(raw, ip)}

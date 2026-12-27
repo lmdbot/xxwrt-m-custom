@@ -19,6 +19,7 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 const ip = ref(props.initialIp || ''), password = ref(''), trustLan = ref(false), removing = ref('')
 const current = computed(() => props.statuses.find(item => item.ip === ip.value))
+const needsInstaller = computed(() => [props.error, current.value?.error].some(message => message?.includes('AP 采集插件')))
 watch(ip, () => {
   password.value = ''
   trustLan.value = current.value?.trusted || false
@@ -67,7 +68,7 @@ async function submit(remove = false) {
           </v-checkbox>
           <p class="text-caption my-2">首次配对会信任并记录 AP 主机密钥。请核对 IP。{{ native ? '密码保存在手机安全存储中。' : '网页预览仅在本次会话保留密码。' }}</p>
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
-          <div v-if="error?.includes('安装 AP 采集插件') || current?.error?.includes('安装 AP 采集插件')" class="mb-3">
+          <div v-if="needsInstaller" class="mb-3">
             <p class="text-body-2">在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
             <v-btn block variant="tonal" class="mt-2" type="button" @click="copyInstaller">
               {{ copyState === 'copied' ? '已复制安装脚本' : '复制主路由安装脚本' }}

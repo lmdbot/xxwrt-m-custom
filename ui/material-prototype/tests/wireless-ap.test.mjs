@@ -195,3 +195,24 @@ test('plugin failure never retries via the legacy path',async()=>{
     assert.ok(api.calls.every(c=>c.data.object==='luci.xxwrt-ap'))
   }
 })
+
+test('legacy known_hosts variants normalize only the configured IP and port 22',async()=>{
+  for (const host of [ip, '['+ip+']:22', ip+':22']) {
+    const api=router()
+    api.output=host+'\tssh-rsa  '+'A'.repeat(48)+'  fixture comment\r\n'+sample
+    assert.equal((await collectAp(api,{ip,password,pin})).pin,pin)
+  }
+  for (const host of ['192.168.100.23','['+ip+']:2222','*','192.168.100.2.evil']) {
+    const api=router()
+    api.output=pin.replace(ip,host)+'\n'+sample
+    await assert.rejects(collectAp(api,{ip,password},true),/地址与配置不符/)
+  }
+})
+test('unavailable, malformed and mismatched keys stop pairing without trusting the sample',async()=>{
+  for (const [header,reason] of [['NOPIN',/未记录.*更新 AP 采集插件/],['KEYFORMAT',/未返回完整/],
+    ['KEY',/密钥不匹配/],['',/未返回完整/],[ip+' ssh-rsa short',/密钥格式异常/]]) {
+    const api=router()
+    api.output=header+'\n'+pin+'\n'+sample
+    await assert.rejects(collectAp(api,{ip,password},true),reason)
+  }
+})

@@ -2105,7 +2105,7 @@ test('remote AP pairs via the main router, enriches live client details and drop
     let output = {}
     if (!installed) {
       return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
-        body:JSON.stringify({jsonrpc:'2.0',id:req.id,result:[6]})})
+        body:JSON.stringify({jsonrpc:'2.0',id:req.id,...(object === 'luci.xxwrt-ap' ? {error:{code:-32000}} : {result:[6]})})})
     }
     expect(object).toBe('luci.xxwrt-ap')
     if (method === 'info') output = {version:1}
@@ -2114,7 +2114,7 @@ test('remote AP pairs via the main router, enriches live client details and drop
       output = {ticket:'f67c9c21-5dcd-480d-9c7d-87635a8a9f97'}
     }
     if (method === 'read') {
-      const result = offline ? 'CONNECT\n' : pin + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
+      const result = offline ? 'CONNECT\n' : '[' + ip + ']:22\tssh-rsa   ' + 'A'.repeat(48) + ' test-key' + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
         'AA:BB:CC:DD:EE:FF  192.168.100.66 0x1 -53 dBm -95 dBm 42 1201M 80 0 0 0 866M\n' +
         '02:00:00:00:00:33  192.168.100.33 0x1 -62 dBm -98 dBm 36 144M 20 0 0 0 72M\n===OK===\n===TRAFFIC===\n{}'
       output = {size:Buffer.byteLength(result),hex:Buffer.from(result).toString('hex')}

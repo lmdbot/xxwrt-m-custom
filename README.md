@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.57** |
-| Android `versionCode` | `3000057` |
+| 应用版本 | **3.0.58** |
+| Android `versionCode` | `3000058` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |
@@ -31,6 +31,8 @@
 **主路由拒绝 file.exec 或 file.write（RPC 6）时**，在添加 AP 对话框点「复制主路由安装脚本」，在 QWRT 主路由的 root 终端粘贴执行一次。也可以将 [install-ap.sh](router/install-ap.sh) 下载到主路由后执行 `sh install-ap.sh`。安装会重启 rpcd，请重新登录后再添加 AP。原先可正常采集的用户无需安装。无需在小米 AP 上安装任何插件。
 
 插件只注册 `luci.xxwrt-ap` 的 info、start、read 三个方法，可通过 `ubus call luci.xxwrt-ap info '{}'` 验证版本。默认使用拥有写权限的管理员账号，受限账号仅需管理员授予 `xxwrt-ap` 权限组的写权限。无需授予通用 shell 或文件写权限。卸载可执行 `sh install-ap.sh uninstall`，也会重启 rpcd。固件升级后如果插件丢失，请重新安装。
+
+主路由插件新版保留接口版本 `version: 1`，增加 `revision: 2`。首次配对时，主路由先在独立目录中获取 AP 主机密钥，再以严格校验方式使用密码连接。若客户端没有写入密钥且主路由已安装 `ssh-keyscan`，可用它获取该 AP 的公钥。后续只信任已保存的密钥。若提示更新插件，在主路由重新运行安装脚本并重新登录即可。
 
 手机复用当前 QWRT 会话，由主路由从 LAN 发起 SSH。外出时登录主路由的有效 HTTPS 入口即可，无需公开 AP 端口。不要跳过证书校验。仅在可信内网才可明确允许指定私网 IPv4 入口使用明文 HTTP，优先使用 HTTPS。AP 密码会经过主路由，务必仅配置受信任的主路由及其备用入口。
 
