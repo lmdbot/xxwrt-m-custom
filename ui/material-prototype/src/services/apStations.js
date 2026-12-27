@@ -14,7 +14,8 @@ function radioInfo(device, info) {
   const freq = Number(info.match(/\(([\d.]+)\s*GHz/i)?.[1])
   const band = freq >= 5.925 ? '6G' : freq >= 4.9 ? '5G' : freq >= 2.4 ? '2.4G' :
     channel ? (channel > 14 ? '5G' : '2.4G') : device === 'wl0' ? '5G' : device === 'wl1' ? '2.4G' : ''
-  return {device, ssid, channel, band}
+  const bssid = info.match(/Access Point:\s*([0-9a-f:]{17})/i)?.[1]?.toUpperCase() || ''
+  return {device, ssid, channel, band, bssid}
 }
 
 function links(block) {
@@ -33,7 +34,7 @@ function links(block) {
   }
 }
 
-export function parseApStations(output, ap) {
+export function parseApSnapshot(output, ap) {
   const [wireless, payload] = output.replace(/\r/g, '').split(/^===TRAFFIC===$/m)
   const radios = new Map(), records = new Map(), excluded = new Set(['wl5'])
   let readable = false
@@ -44,7 +45,7 @@ export function parseApStations(output, ap) {
     if (/Mode:\s*(?:Client|Managed|Station|Mesh)/i.test(header)) excluded.add(device)
     if (excluded.has(device)) continue
     const radio = radioInfo(device, header)
-    radios.set(device, radio)
+    if (radio.ssid || radio.channel || radio.bssid) radios.set(device, radio)
     if (/^===OK===$/m.test(data)) readable = true
     for (const block of data.trim().split(/\n(?=[\t ]*(?:[\da-f]{2}:){5}[\da-f]{2}\s)/i)) {
       const [raw, address] = block.trim().split(/\s+/, 2)
@@ -84,7 +85,15 @@ export function parseApStations(output, ap) {
     }
   }
   if (!readable) throw new Error('AP 未返回可用的 trafficd 或 iwinfo 数据')
-  return [...records.values()]
+  const stations = [...records.values()]
+  for (const station of stations) {
+    if (station.device && !radios.has(station.device)) radios.set(station.device, radioInfo(station.device, ''))
+  }
+  return {stations, radios:[...radios.values()]}
+}
+
+export function parseApStations(output, ap) {
+  return parseApSnapshot(output, ap).stations
 }
 
 export function mergeApStations(byMac, stations, hints = {}) {

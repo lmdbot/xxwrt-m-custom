@@ -56,6 +56,7 @@ import LabPanel from './components/LabPanel.vue'
 import appIcon from '../assets/qwrt-chibi-openwrt-router.webp'
 import figurineIcon from '../assets/icons/router-figurine.webp'
 import { LANGUAGES, mountLocalization, savedLanguage, persistLanguage } from './services/localization.js'
+import WirelessApList from './components/WirelessApList.vue'
 import WirelessApDialog from './components/WirelessApDialog.vue'
 import { useWirelessAps, forgetAps } from './services/useWirelessAps.js'
 import { mergeApStations } from './services/apStations.js'
@@ -712,6 +713,17 @@ function openNetworkSection(section) {
   if (!['interfaces', 'devices', 'wireless'].includes(section)) return
   networkSection.value = section
   networkView.value = section
+  if (section === 'wireless' && activeTab.value === 'network') void fetchClientsInBackground()
+}
+const apEditIp = ref('')
+function configureAp(ip = '') {
+  apEditIp.value = ip
+  showApDialog()
+}
+function openClientWireless() {
+  networkOriginTab.value = 'clients'
+  openNetworkSection('wireless')
+  activeTab.value = 'network'
 }
 function openOverviewInterfaces() {
   if (!connected.value) return
@@ -779,7 +791,7 @@ function closeAppTool() {
 }
 const client = shallowRef(null)
 const connected = ref(false)
-const {dialog:apDialog, busy:apBusy, error:apError, transport:apTransport, statuses:apStatuses,
+const {dialog:apDialog, openDialog:showApDialog, busy:apBusy, error:apError, transport:apTransport, statuses:apStatuses,
   stations:apStations, refresh:refreshAps, update:updateAp} =
   useWirelessAps(selectedDeviceId, client, connected, viewMode)
 const waterSloshEnabled = computed(() => effectiveMotion.value && waterPageVisible.value &&
@@ -1250,7 +1262,7 @@ function ipv6ValidSeconds(nic) {
 const networkCategories = computed(() => [
   { value: 'interfaces', label: '接口', count: networkInterfaces.value.length, icon: 'mdi-lan' },
   { value: 'devices', label: '设备', count: networkHardware.value.wired.length, icon: 'mdi-ethernet' },
-  { value: 'wireless', label: '无线', count: networkHardware.value.wireless.length, icon: 'mdi-wifi' }
+  { value: 'wireless', label: '无线', count: networkHardware.value.wireless.length + apStatuses.value.length, icon: 'mdi-wifi' }
 ])
 const ethernetPorts = computed(() => networkHardware.value.wired
   .filter(item => /^(eth|en|ge|port)/i.test(item.name || ''))
@@ -1484,7 +1496,8 @@ function autoRefreshConnectedClients() {
   // Keep the Devices tab current while the user is on Overview, without
   // blocking the overview cards or requiring a visit to the Devices tab.
   if (document.hidden || settingsOpen.value || viewMode.value !== 'detail' ||
-      !connected.value || !['home', 'clients'].includes(activeTab.value)) return
+      !connected.value || (!['home', 'clients'].includes(activeTab.value) &&
+      !(activeTab.value === 'network' && networkSection.value === 'wireless'))) return
   const api = client.value
   const id = selectedDeviceId.value
   if (!id || !api?.session) return
@@ -2531,7 +2544,9 @@ async function refreshCurrent({ force = false } = {}) {
   }
   if (activeTab.value === 'home' || activeTab.value === 'statistics' || activeTab.value === 'network') {
     await refreshDashboard()
-    if (activeTab.value === 'network') void networkInterfacesPanel.value?.refreshAction()
+    if (activeTab.value === 'network' && networkSection.value === 'wireless') {
+      await fetchClientsInBackground(client.value, {force}).catch(handleRpcError)
+    } else if (activeTab.value === 'network') void networkInterfacesPanel.value?.refreshAction()
     return
   }
   refreshing.value = true
@@ -3494,7 +3509,7 @@ onUnmounted(() => {
                       <v-list density="compact" min-width="190" elevation="3">
                         <v-list-item title="无线 AP" prepend-icon="mdi-access-point"
                           :subtitle="apStatuses.some(ap => ap.error) ? '部分 AP 采集失败' : undefined"
-                          @click="terminalDisplayMenuOpen = false; apDialog = true"/>
+                          @click="terminalDisplayMenuOpen = false; configureAp()"/>
                         <v-list-item :title="showIp ? '隐藏 IP 地址' : '显示 IP 地址'"
                           :prepend-icon="showIp ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
                           @click="showIp = !showIp"/>
@@ -3510,6 +3525,13 @@ onUnmounted(() => {
                   </template>
                 </v-text-field>
               </div>
+              <button type="button" class="ap-shortcut" aria-label="无线设备" @click="openClientWireless">
+                <v-icon icon="mdi-wifi" color="primary" size="19"/>
+                <strong>无线设备</strong>
+                <span v-if="apStatuses.some(ap => ap.error)" class="text-error">采集异常</span>
+                <span v-else>{{ apStatuses.length ? apStatuses.length + ' 台 AP · ' : '' }}{{ terminalDevices.filter(t => t.wifi).length }} 台终端</span>
+                <v-icon icon="mdi-chevron-right" size="18"/>
+              </button>
               <div v-if="showTerminalSourceFilters" id="v3-terminal-sources"
                 class="terminal-category-grid" role="group" aria-label="按终端来源筛选">
                 <button v-for="category in terminalCategories" :key="category.value" type="button"
@@ -3544,7 +3566,7 @@ onUnmounted(() => {
                 :text="terminalView === 'dhcp4' && !clientData.leasesAvailable
                   ? '无法读取 DHCP 租约，请检查 luci-rpc.getDHCPLeases 权限'
                   : '没有对应来源的记录；租约不等于在线状态'"/>
-              <p class="v3-client-evidence">终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在右上角菜单添加无线 AP。</p>
+              <p class="v3-client-evidence">终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在「无线设备」中添加 AP。</p>
             </div>
             <div class="v3-section-label v3-device-actions-heading">设备管理</div>
             <div class="v3-inline-links v3-device-actions" role="group" aria-label="终端管理工具">
@@ -3621,7 +3643,7 @@ onUnmounted(() => {
               <div class="v3-feature-list v3-feature-list-primary">
                 <button type="button" @click="openNetworkSection('interfaces')"><v-icon icon="mdi-lan" color="primary"/><span><strong>网络接口</strong><small>WAN / LAN / PPPoE / IPv4 / IPv6 / DHCP</small></span><v-icon icon="mdi-chevron-right"/></button>
                 <button type="button" @click="openNetworkSection('devices')"><v-icon icon="mdi-ethernet" color="primary"/><span><strong>物理设备</strong><small>以太网端口、物理网络设备</small></span><v-icon icon="mdi-chevron-right"/></button>
-                <button type="button" @click="openNetworkSection('wireless')"><v-icon icon="mdi-wifi" color="primary"/><span><strong>无线设备</strong><small>当前无线硬件与网络状态（只读）</small></span><v-icon icon="mdi-chevron-right"/></button>
+                <button type="button" @click="openNetworkSection('wireless')"><v-icon icon="mdi-wifi" color="primary"/><span><strong>无线设备</strong><small>无线 AP、射频信息与接入终端</small></span><v-icon icon="mdi-chevron-right"/></button>
               </div>
               <div class="v3-section-label">网络服务与策略</div>
               <div class="v3-feature-list v3-feature-list-secondary">
@@ -3646,10 +3668,18 @@ onUnmounted(() => {
               <v-alert v-if="!networkHardware.wired.length" type="info" variant="tonal" density="compact">暂未获取到有线网络设备。</v-alert>
             </template>
             <template v-else>
-              <v-card rounded="xl" elevation="1" class="network-card mb-3">
+              <WirelessApList :statuses="apStatuses" :terminals="terminalDevices" :show-address="showIp"
+                :busy="apBusy" @configure="configureAp" @open="openTerminal"/>
+              <v-card v-if="networkHardware.wireless.length" rounded="xl" elevation="1" class="network-card mb-3">
                 <NetworkHardwareList :wired="[]" :wireless="networkHardware.wireless"/>
               </v-card>
-              <v-alert v-if="!networkHardware.wireless.length" type="info" variant="tonal" density="compact">暂未获取到无线设备。</v-alert>
+              <template v-if="terminalDevices.some(item => item.wifi && !item.wifi.ap)">
+                <div class="v3-section-label">主路由无线终端</div>
+                <div class="terminal-grid" role="list" aria-label="主路由无线终端">
+                  <TerminalDeviceCard v-for="item in terminalDevices.filter(t => t.wifi && !t.wifi.ap)"
+                    :key="item.mac" :item="item" :show-address="showIp" @click="openTerminal(item)"/>
+                </div>
+              </template>
             </template>
             </div>
             </template>
@@ -3987,7 +4017,7 @@ onUnmounted(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <WirelessApDialog v-if="apDialog" :statuses="apStatuses" :busy="apBusy" :error="apError"
+    <WirelessApDialog v-if="apDialog" :initial-ip="apEditIp" :statuses="apStatuses" :busy="apBusy" :error="apError"
       :transport="apTransport" :update="updateAp" :native="isNative" :origin="client?.baseUrl"
       @close="apDialog = false"/>
     <v-dialog v-model="selectedClient" :fullscreen="smAndDown" max-width="480" :persistent="terminalSaving" class="v3-terminal-detail-dialog xxwrt-v3 mx-dialog-fullscreen mx-dialog-selected-client" :class="{ 'theme-is-dark': dark }">

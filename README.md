@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.55** |
-| Android `versionCode` | `3000055` |
+| 应用版本 | **3.0.56** |
+| Android `versionCode` | `3000056` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |
@@ -26,13 +26,13 @@
 
 ## 外置小米 AP
 
-在「设备 → 搜索框右侧 ⋮ → 无线 AP」输入 AP 内网 IPv4 和 root 密码，点击「测试并添加」。可逐台添加 Mesh 节点，点击已添加的 IP 可更新密码。需事先启用各节点的 SSH（22 端口）。主路由需要支持密码认证的 Dropbear dbclient、mktemp 和已授权的 file.exec、file.write。应用不会自动开启 SSH、安装插件或修改 AP 配置。
+在「设备 → 无线设备 → 添加 AP」或「网络 → 无线设备 → 添加 AP」输入 AP 内网 IPv4 和 root 密码，点击「测试并添加」。添加后按 AP 展示无线网络和接入终端，点击终端查看详情。可逐台添加 Mesh 节点，点击管理可更新密码。需事先启用各节点的 SSH（22 端口）。主路由需要支持密码认证的 Dropbear dbclient、mktemp 和已授权的 file.exec、file.write。应用不会自动开启 SSH、安装插件或修改 AP 配置。
 
 手机复用当前 QWRT 会话，由主路由从 LAN 发起 SSH。外出时登录主路由的有效 HTTPS 入口即可，无需公开 AP 端口。不要跳过证书校验。仅在可信内网才可明确允许指定私网 IPv4 入口使用明文 HTTP，优先使用 HTTPS。AP 密码会经过主路由，务必仅配置受信任的主路由及其备用入口。
 
 Android 使用安全存储按主路由保存 AP 配置。主路由在 /tmp 的独立临时目录中以 0600 权限短暂接收凭据，读取后立即删除输入文件，异常中断设有清理定时器。首次配对信任主机密钥，后续不匹配时停止认证。更换 AP 或重刷固件后请先核实设备身份，再移除旧记录重新配对。
 
-采集方式参考 [homelab-os](https://github.com/imetn/homelab-os/blob/2f95cbc/agent/collect_wireless.go)。应用在概览、设备页随终端刷新异步读取 trafficd 和 iwinfo。按 MAC 去重，优先使用实时关联，再比较信号强度。仅将当前无线关联作为在线证据，不因 AP 缺报而把 QWRT 在线终端判为离线。AP 收发统计在详情中独立展示，不与主路由流量重复累计。
+采集方式参考 [homelab-os](https://github.com/imetn/homelab-os/blob/2f95cbc/agent/collect_wireless.go)。应用在概览、设备及无线设备页随终端刷新异步读取 trafficd 和 iwinfo。按 MAC 去重，优先使用实时关联，再比较信号强度。仅将当前无线关联作为在线证据，不因 AP 缺报而把 QWRT 在线终端判为离线。AP 收发统计在详情中独立展示，不与主路由流量重复累计。主路由在后台执行 SSH，应用分块读取完成的结果。若失败，请根据提示区分主路由 RPC、SSH 连接、密码认证和 AP 数据读取阶段。
 
 ## 界面预览
 

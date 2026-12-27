@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { gzipSync } from 'node:zlib'
-import { parseApStations, mergeApStations } from '../src/services/apStations.js'
+import { parseApSnapshot, parseApStations, mergeApStations } from '../src/services/apStations.js'
 import { collectAp, isApIp } from '../src/services/apRelay.js'
 import { resolveTerminalRosterPresence } from '../src/services/terminalPresence.js'
 
@@ -65,9 +65,17 @@ function router(baseUrl = 'https://router.example.com') {
     async httpRequest(_,options) {
       calls.push(options)
       let output = {}
-      if (options.data.method === 'exec') output = calls.length === 1 ?
-        {code:0,stdout:'/tmp/xxwrt-ap.Abcd1234\n'} :
-        {code:0,stdout:pin + '\n===GZIP===\n' + gzipSync(sample).toString('base64')}
+      if (options.data.method === 'exec') {
+        const [,script,,,offset] = options.data.args.params
+        if (script.includes('mktemp')) output = {code:0,stdout:'/tmp/xxwrt-ap.Abcd1234\n'}
+        if (script.includes('dbclient -T')) output = {code:0,stdout:'STARTED\n'}
+        if (script.includes('dd if=')) {
+          const data = this.output || pin + '\n===GZIP===\n' + gzipSync(sample).toString('base64')
+          output = {code:0,stdout:this.wait ? 'WAIT' :
+            'READY ' + data.length + '\n' + data.slice(offset * 16384,(+offset + 1) * 16384)}
+          this.wait = false
+        }
+      }
       return {status:200,data:{result:[0,output]}}
     }}
 }
@@ -76,7 +84,7 @@ test('remote access uses only authenticated QWRT, no redirects or password in ar
   const result = await collectAp(api,{ip,password},true)
   assert.equal(result.pin,pin)
   assert.equal(result.stations.length,2)
-  assert.equal(api.calls.length,3)
+  assert.equal(api.calls.length,5)
   for (const call of api.calls) {
     assert.equal(call.url,api.baseUrl + '/ubus')
     assert.equal(call.disableRedirects,true)
@@ -95,7 +103,7 @@ test('reject injected targets, public HTTP, unverified TLS and unapproved LAN HT
   }
   const lan = router('http://192.168.100.1')
   await collectAp(lan,{ip,password,pin,lanOrigin:lan.baseUrl})
-  assert.equal(lan.calls.length,3)
+  assert.equal(lan.calls.length,5)
 })
 test('failed credential write attempts private directory cleanup and never starts SSH',async()=>{
   const api = router()
@@ -104,4 +112,34 @@ test('failed credential write attempts private directory cleanup and never start
   await assert.rejects(collectAp(api,{ip,password,pin}),/主路由/)
   assert.equal(api.calls.length,2)
   assert.match(api.calls[1].data.args.params[1],/^rm -rf/)
+})
+
+test('idle AP exposes radios even when no client is associated',()=>{
+  const {radios,stations} = parseApSnapshot('===IF:wl1===\nESSID: "访客"\nChannel: 6 (2.437 GHz)\n===ASSOC===\n===OK===\n===TRAFFIC===\n{}',ip)
+  assert.equal(stations.length,0)
+  assert.deepEqual(radios.map(x=>[x.ssid,x.band,x.channel]),[['访客','2.4G',6]])
+})
+test('slow AP returns WAIT then paged base64, decoded once without a second login',async()=>{
+  const api=router()
+  api.wait=true
+  api.output=pin+'\n===BASE64===\n'+Buffer.from(sample+JSON.stringify({...hw,large:'大'.repeat(20000)})).toString('base64')
+  const res=await collectAp(api,{ip,password,pin})
+  assert.equal(res.stations.length,3)
+  assert.equal(res.radios[0].ssid,'客厅')
+  assert.equal(api.calls.filter(c=>c.data.method==='write').length,1)
+  const pages=api.calls.filter(c=>c.data.args.params?.[1].includes('dd if=')).map(c=>c.data.args.params[4])
+  assert.deepEqual(pages.slice(0,4),['0','0','1','2'])
+  assert.match(api.calls.at(-1).data.args.params[1],/^rm -rf/)
+})
+test('RPC diagnostics report stage and code without disclosing secrets',async()=>{
+  for (const [index,code,pattern] of [[1,7,/准备采集.*file.exec.*超时.*7/],[2,6,/写入临时凭据.*file.write.*权限.*6/],
+    [3,3,/启动采集.*file.exec.*3/],[4,8,/读取采集结果.*file.exec.*8/]]) {
+    const api=router()
+    const request=api.httpRequest.bind(api)
+    api.httpRequest=async(...args)=>{
+      const res=await request(...args)
+      return api.calls.length===index ? {status:200,data:{result:[code,{stderr:password}]}} : res
+    }
+    await assert.rejects(collectAp(api,{ip,password,pin}),e=>pattern.test(e.message)&&!e.message.includes(password))
+  }
 })
