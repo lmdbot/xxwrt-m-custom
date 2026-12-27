@@ -1,22 +1,24 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 const props = defineProps({
-  statuses: Array, busy: Boolean, error: String, transport: String,
+  initialIp: String, statuses: Array, busy: Boolean, error: String, transport: String,
   update: Function, native: Boolean, origin: String
 })
 const emit = defineEmits(['close'])
-const ip = ref(''), password = ref(''), trustLan = ref(false), removing = ref('')
+const ip = ref(props.initialIp || ''), password = ref(''), trustLan = ref(false), removing = ref('')
 const current = computed(() => props.statuses.find(item => item.ip === ip.value))
 watch(ip, () => {
   password.value = ''
   trustLan.value = current.value?.trusted || false
   removing.value = ''
-})
+}, {immediate:true})
 async function submit(remove = false) {
   if (props.busy) return
   const ok = await props.update({ip:remove ? removing.value : ip.value, password:password.value, trustLan:trustLan.value}, remove)
-  password.value = ''
-  if (ok) { ip.value = ''; removing.value = ''; trustLan.value = false }
+  if (ok) {
+    password.value = ''
+    emit('close')
+  }
 }
 </script>
 
@@ -27,7 +29,7 @@ async function submit(remove = false) {
       <v-card-title class="d-flex align-center">无线 AP
         <v-spacer/><v-btn icon="mdi-close" variant="text" aria-label="关闭无线 AP" :disabled="busy" @click="emit('close')"/>
       </v-card-title>
-      <v-card-text class="pt-0">
+      <v-card-text class="pt-0 ap-form">
         <p class="text-body-2 mb-3">主路由通过 SSH 读取小米 AP。手机在外网时，只需通过 HTTPS 登录主路由。每台 AP 需开启 SSH，端口 22。</p>
         <div v-for="item in statuses" :key="item.ip" class="mb-3">
           <div class="d-flex align-center">
@@ -61,3 +63,9 @@ async function submit(remove = false) {
     </v-card>
   </v-dialog>
 </template>
+
+<style scoped>
+.ap-form :deep(.v-field-label){color:rgb(var(--v-theme-on-surface))!important;opacity:.86!important}
+.ap-form :deep(.v-field-label--floating){background:rgb(var(--v-theme-surface));padding-inline:4px}
+.ap-form .text-caption{color:rgb(var(--v-theme-on-surface))}
+</style>

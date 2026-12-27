@@ -25,7 +25,8 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
   const transport = computed(() => client.value ? relayTransport(client.value) : 'blocked')
   const statuses = computed(() => profiles.value.map(({ip,lanOrigin}) => ({
     ip, trusted: Boolean(lanOrigin && lanOrigin === client.value?.baseUrl),
-    count: snapshots.value[ip]?.rows?.length, error: snapshots.value[ip]?.error
+    count: snapshots.value[ip]?.rows?.length, error: snapshots.value[ip]?.error,
+    radios: snapshots.value[ip]?.radios || []
   })))
   const stations = computed(() => profiles.value.flatMap(p => snapshots.value[p.ip]?.rows || []))
   let epoch = 0
@@ -47,8 +48,8 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
     const token = epoch
     pending.add(ip)
     try {
-      const {stations:rows} = await collectAp(client.value, profile)
-      if (token === epoch && profiles.value.includes(profile)) snapshots.value[ip] = {rows}
+      const {stations:rows, radios} = await collectAp(client.value, profile)
+      if (token === epoch && profiles.value.includes(profile)) snapshots.value[ip] = {rows, radios}
     } catch (e) {
       if (token !== epoch || !profiles.value.includes(profile)) return
       const reason = message(e)
@@ -93,6 +94,10 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
   document.addEventListener('visibilitychange', visibility)
   onUnmounted(() => { reset(); document.removeEventListener('visibilitychange', visibility) })
 
+  function openDialog() {
+    if (!storageFailed) error.value = ''
+    dialog.value = true
+  }
   async function update({ip, password, trustLan}, remove = false) {
     if (storageFailed || busy.value || !client.value?.session || !routerId.value) return false
     const token = epoch, id = routerId.value
@@ -108,7 +113,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
         const result = await collectAp(client.value, profile, !previous)
         if (token !== epoch) return false
         next.push({...profile, pin:result.pin})
-        snapshot = {rows:result.stations}
+        snapshot = {rows:result.stations, radios:result.radios}
       }
       try { await write(id, next) }
       catch { throw new ApError('无法更新 AP 安全存储') }
@@ -124,5 +129,5 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
       if (token === epoch) busy.value = false
     }
   }
-  return {dialog, busy, error, transport, statuses, stations, refresh, update}
+  return {dialog, openDialog, busy, error, transport, statuses, stations, refresh, update}
 }

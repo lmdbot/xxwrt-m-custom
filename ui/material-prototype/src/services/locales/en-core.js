@@ -2,6 +2,13 @@
 // Keys are the source Simplified Chinese UI strings.
 export default {
   "无线 AP": "Wireless APs",
+  "添加 AP": "Add AP",
+  "主路由无线终端": "Router Wi-Fi clients",
+  "外置无线 AP": "External access points",
+  "采集异常": "Query failed",
+  "添加小米 AP，查看无线网络和接入终端。": "Add a Xiaomi AP to see wireless networks and connected clients.",
+  "暂无接入终端": "No clients connected",
+  "无线 AP、射频信息与接入终端": "Access points, radios and clients",
   "部分 AP 采集失败": "Some APs could not be queried",
   "关闭无线 AP": "Close wireless AP settings",
   "主路由通过 SSH 读取小米 AP。手机在外网时，只需通过 HTTPS 登录主路由。每台 AP 需开启 SSH，端口 22。": "The router queries Xiaomi APs over SSH. Sign in to the router via HTTPS when away. Enable SSH on port 22 on each AP.",
@@ -22,7 +29,7 @@ export default {
   "关联时长": "Connected for",
   "AP 收 / 发流量": "AP RX / TX",
   "AP 实时收 / 发": "Live AP RX / TX",
-  "终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在右上角菜单添加无线 AP。": "Clients come from current DHCP, ARP/NDP and wireless associations. Add APs in the top-right menu.",
+  "终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在「无线设备」中添加 AP。": "Clients come from current DHCP, ARP/NDP and wireless associations. Add APs under Wireless hardware.",
   "界面风格": "Interface style",
   "切换应用页面及弹窗的视觉风格，独立于深浅主题。": "Change the appearance of pages and dialogs independently of light or dark mode.",
   "界面风格 / 深浅主题 / 底栏样式": "Interface style / color mode / navigation style",
