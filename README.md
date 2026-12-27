@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.56** |
-| Android `versionCode` | `3000056` |
+| 应用版本 | **3.0.57** |
+| Android `versionCode` | `3000057` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |
@@ -26,11 +26,15 @@
 
 ## 外置小米 AP
 
-在「设备 → 无线设备 → 添加 AP」或「网络 → 无线设备 → 添加 AP」输入 AP 内网 IPv4 和 root 密码，点击「测试并添加」。添加后按 AP 展示无线网络和接入终端，点击终端查看详情。可逐台添加 Mesh 节点，点击管理可更新密码。需事先启用各节点的 SSH（22 端口）。主路由需要支持密码认证的 Dropbear dbclient、mktemp 和已授权的 file.exec、file.write。应用不会自动开启 SSH、安装插件或修改 AP 配置。
+在「设备 → 无线设备 → 添加 AP」或「网络 → 无线设备 → 添加 AP」输入 AP 内网 IPv4 和 root 密码，点击「测试并添加」。添加后按 AP 展示无线网络和接入终端，点击终端查看详情。可逐台添加 Mesh 节点，点击管理可更新密码。需事先启用各节点的 SSH（22 端口）。主路由需要支持密码认证的 Dropbear dbclient。优先使用专用采集插件，未安装时兼容已授权的 file.exec、file.write 方式。应用不会自动开启 SSH、安装插件或修改 AP 配置。
+
+**主路由拒绝 file.exec 或 file.write（RPC 6）时**，在添加 AP 对话框点「复制主路由安装脚本」，在 QWRT 主路由的 root 终端粘贴执行一次。也可以将 [install-ap.sh](router/install-ap.sh) 下载到主路由后执行 `sh install-ap.sh`。安装会重启 rpcd，请重新登录后再添加 AP。原先可正常采集的用户无需安装。无需在小米 AP 上安装任何插件。
+
+插件只注册 `luci.xxwrt-ap` 的 info、start、read 三个方法，可通过 `ubus call luci.xxwrt-ap info '{}'` 验证版本。默认使用拥有写权限的管理员账号，受限账号仅需管理员授予 `xxwrt-ap` 权限组的写权限。无需授予通用 shell 或文件写权限。卸载可执行 `sh install-ap.sh uninstall`，也会重启 rpcd。固件升级后如果插件丢失，请重新安装。
 
 手机复用当前 QWRT 会话，由主路由从 LAN 发起 SSH。外出时登录主路由的有效 HTTPS 入口即可，无需公开 AP 端口。不要跳过证书校验。仅在可信内网才可明确允许指定私网 IPv4 入口使用明文 HTTP，优先使用 HTTPS。AP 密码会经过主路由，务必仅配置受信任的主路由及其备用入口。
 
-Android 使用安全存储按主路由保存 AP 配置。主路由在 /tmp 的独立临时目录中以 0600 权限短暂接收凭据，读取后立即删除输入文件，异常中断设有清理定时器。首次配对信任主机密钥，后续不匹配时停止认证。更换 AP 或重刷固件后请先核实设备身份，再移除旧记录重新配对。
+Android 使用安全存储按主路由保存 AP 配置。专用插件通过标准输入接收请求，密码仅通过环境变量交给 dbclient，不写入文件或命令参数。结果按会话和随机任务编号隔离，60 秒后清理。旧版兼容方式下，主路由在 /tmp 的独立临时目录中以 0600 权限短暂接收凭据，读取后立即删除输入文件，异常中断设有清理定时器。首次配对信任主机密钥，后续不匹配时停止认证。更换 AP 或重刷固件后请先核实设备身份，再移除旧记录重新配对。
 
 采集方式参考 [homelab-os](https://github.com/imetn/homelab-os/blob/2f95cbc/agent/collect_wireless.go)。应用在概览、设备及无线设备页随终端刷新异步读取 trafficd 和 iwinfo。按 MAC 去重，优先使用实时关联，再比较信号强度。仅将当前无线关联作为在线证据，不因 AP 缺报而把 QWRT 在线终端判为离线。AP 收发统计在详情中独立展示，不与主路由流量重复累计。主路由在后台执行 SSH，应用分块读取完成的结果。若失败，请根据提示区分主路由 RPC、SSH 连接、密码认证和 AP 数据读取阶段。
 

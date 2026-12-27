@@ -1,5 +1,17 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import installer from '../../../../router/install-ap.sh?raw'
+
+const installCommand = "sh <<'XXWRT_INSTALL'\n" + installer.trimEnd() + '\nXXWRT_INSTALL\n'
+const copyState = ref('')
+async function copyInstaller() {
+  try {
+    await navigator.clipboard.writeText(installCommand)
+    copyState.value = 'copied'
+  } catch {
+    copyState.value = 'manual'
+  }
+}
 const props = defineProps({
   initialIp: String, statuses: Array, busy: Boolean, error: String, transport: String,
   update: Function, native: Boolean, origin: String
@@ -11,6 +23,7 @@ watch(ip, () => {
   password.value = ''
   trustLan.value = current.value?.trusted || false
   removing.value = ''
+  copyState.value = ''
 }, {immediate:true})
 async function submit(remove = false) {
   if (props.busy) return
@@ -54,6 +67,14 @@ async function submit(remove = false) {
           </v-checkbox>
           <p class="text-caption my-2">首次配对会信任并记录 AP 主机密钥。请核对 IP。{{ native ? '密码保存在手机安全存储中。' : '网页预览仅在本次会话保留密码。' }}</p>
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
+          <div v-if="error?.includes('安装 AP 采集插件') || current?.error?.includes('安装 AP 采集插件')" class="mb-3">
+            <p class="text-body-2">在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
+            <v-btn block variant="tonal" class="mt-2" type="button" @click="copyInstaller">
+              {{ copyState === 'copied' ? '已复制安装脚本' : '复制主路由安装脚本' }}
+            </v-btn>
+            <textarea v-if="copyState === 'manual'" readonly aria-label="主路由安装脚本" class="w-100 mt-2"
+              :value="installCommand" @focus="$event.target.select()"></textarea>
+          </div>
           <v-btn block color="primary" type="submit" :loading="busy"
             :disabled="!ip || (!current && !password) || transport === 'blocked' || (transport === 'lan' && !trustLan)">
             {{ current ? '测试并更新' : '测试并添加' }}

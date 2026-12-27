@@ -63,6 +63,7 @@ function router(baseUrl = 'https://router.example.com') {
   const calls = []
   return {baseUrl,calls,session:'mock',envelope:(object,method,args)=>({object,method,args}),
     async httpRequest(_,options) {
+      if (options.data.object === 'luci.xxwrt-ap') return {status:200,data:{result:[4]}}
       calls.push(options)
       let output = {}
       if (options.data.method === 'exec') {
@@ -141,5 +142,56 @@ test('RPC diagnostics report stage and code without disclosing secrets',async()=
       return api.calls.length===index ? {status:200,data:{result:[code,{stderr:password}]}} : res
     }
     await assert.rejects(collectAp(api,{ip,password,pin}),e=>pattern.test(e.message)&&!e.message.includes(password))
+  }
+})
+
+test('file.exec denied before pairing explains installer without sending a password',async()=>{
+  for (const code of [6,-32003]) {
+    const api=router()
+    const calls=[]
+    api.httpRequest=async(_,options)=>{
+      calls.push(options.data)
+      return {status:200,data:{result:[code]}}
+    }
+    await assert.rejects(collectAp(api,{ip,password},true),/file.exec.*权限不足.*RPC .*安装 AP 采集插件/)
+    assert.deepEqual(calls.map(c=>c.method),['info','exec'])
+    assert.ok(!JSON.stringify(calls).includes(password))
+  }
+})
+
+function pluginRouter() {
+  const api=router()
+  const ticket='f67c9c21-5dcd-480d-9c7d-87635a8a9f97'
+  const bytes=Buffer.from(pin+'\n'+sample+JSON.stringify({...hw,pad:'大'.repeat(4000)}))
+  api.httpRequest=async(_,options)=>{
+    const {object,method,args}=options.data
+    api.calls.push(options)
+    if (object!=='luci.xxwrt-ap' || options.url!==api.baseUrl+'/ubus' || !options.disableRedirects)
+      return {status:403}
+    if (method==='start' && api.deny) return {status:200,data:{result:[6]}}
+    if (method==='read' && args.ticket!==ticket) return {status:403}
+    const data=method==='info'?{version:1}:method==='start'?{ticket}:
+      {size:bytes.length,hex:api.truncate?'00':bytes.subarray(8192*args.page,8192*(args.page+1)).toString('hex')}
+    return {status:200,data:{result:[0,data]}}
+  }
+  return api
+}
+test('restricted AP plugin pairs over HTTPS and decodes paged UTF-8 without shell or file access',async()=>{
+  const api=pluginRouter()
+  const result=await collectAp(api,{ip,password},true)
+  assert.equal(result.pin,pin)
+  assert.equal(result.radios[0].ssid,'客厅')
+  assert.equal(result.stations.length,3)
+  assert.deepEqual(api.calls.map(c=>c.data.method),['info','start','read','read'])
+  assert.deepEqual(api.calls[1].data.args,{ip,password,pin:''})
+  await assert.rejects(collectAp(pluginRouter(),{ip,password,pin:pin+'X'}),/主机密钥/)
+})
+test('plugin failure never retries via the legacy path',async()=>{
+  for (const [flag,reason] of [['deny',/xxwrt-ap.*权限不足/],['truncate',/结果不完整/]]) {
+    const api=pluginRouter()
+    api[flag]=true
+    await assert.rejects(collectAp(api,{ip,password,pin}),reason)
+    assert.equal(api.calls.filter(c=>c.data.method==='start').length,1)
+    assert.ok(api.calls.every(c=>c.data.object==='luci.xxwrt-ap'))
   }
 })

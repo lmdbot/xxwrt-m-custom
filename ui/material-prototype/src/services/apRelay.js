@@ -106,6 +106,35 @@ size=$(wc -c < "$file")
 echo "READY $size"
 dd if="$file" bs=16384 skip="$2" count=1 2>/dev/null`
 
+const plugin = 'luci.xxwrt-ap'
+const pageSize = 8192
+
+async function collectWithPlugin(rpc, credentials) {
+  const {ticket} = await rpc('启动采集', 'start', credentials, plugin)
+  if (!/^[0-9a-f-]{36}$/.test(ticket || '')) failed('主路由未返回有效采集编号')
+  const deadline = Date.now() + 20000
+  let pause = 300, page = 0, bytes
+  for (;;) {
+    if (pause) await new Promise(resolve => setTimeout(resolve, pause))
+    const {wait, size, hex} = await rpc('读取采集结果', 'read', {ticket, page}, plugin)
+    if (wait && !page) {
+      if (Date.now() >= deadline) failed('SSH 采集超过 20 秒，请检查 AP 的 22 端口')
+      pause = Math.min(1500, pause * 2)
+      continue
+    }
+    const offset = page * pageSize
+    if (!Number.isSafeInteger(size) || size <= offset || size > 1048576 ||
+        (bytes && size !== bytes.length) || typeof hex !== 'string' ||
+        hex.length !== 2 * Math.min(pageSize, size - offset) || !/^[a-f0-9]+$/.test(hex))
+      failed('主路由采集结果不完整，请重试')
+    bytes ??= new Uint8Array(size)
+    for (let i = 0; i < hex.length; i += 2)
+      bytes[offset + i / 2] = parseInt(hex.slice(i, i + 2), 16)
+    if (++page * pageSize >= size) return new TextDecoder().decode(bytes)
+    pause = 0
+  }
+}
+
 export class ApError extends Error {}
 const failed = message => { throw new ApError(message) }
 const validPin = (pin, ip) => typeof pin === 'string' && pin.startsWith(ip + ' ') &&
@@ -141,13 +170,13 @@ export async function collectAp(api, config, pairing = false) {
     failed('请使用有效的 HTTPS 入口，或确认可信内网 HTTP 地址')
   const token = api.session
   const origin = api.baseUrl
-  async function rpc(stage, method, args) {
+  async function rpc(stage, method, args, object = 'file') {
     if (!token || api.session !== token || origin !== api.baseUrl) failed('路由器会话已变更')
-    const label = stage + '（file.' + method + '）'
+    const label = stage + '（' + object + '.' + method + '）'
     let response, body
     try {
       response = await api.httpRequest('POST', {
-        url: origin + '/ubus', data: api.envelope('file', method, args, token),
+        url: origin + '/ubus', data: api.envelope(object, method, args, token),
         headers: {'Content-Type':'application/json', Accept:'application/json'},
         connectTimeout: 4500, readTimeout: 11000, disableRedirects: true
       })
@@ -159,17 +188,41 @@ export async function collectAp(api, config, pairing = false) {
     catch { failed(label + '返回格式异常，请检查 /ubus 反向代理') }
     const status = body?.result?.[0] ?? body?.error?.code
     if (status !== 0 && status !== '0') {
+      // Some uhttpd builds hide missing objects behind an access error.
+      // Probe without credentials. Never retry an SSH request via a different backend.
+      if (method === 'info' && [3,4,6,-32003,-32601].includes(Number(status))) return null
+      if ([6,-32003].includes(Number(status))) {
+        if (object === plugin) failed(label + '权限不足，请使用获准访问 xxwrt-ap 的账号重新登录 · RPC ' + status)
+        failed(label + '权限不足 · RPC ' + status + '。尚未连接 AP。请在主路由安装 AP 采集插件，已安装请确认账号具有 xxwrt-ap 权限并重新登录。')
+      }
       const reason = {
         2:'参数不兼容', 3:'主路由不支持此方法', 4:'主路由缺少接口或目标文件',
-        6:'权限不足，请检查登录账号的文件访问权限', 7:'主路由 RPC 超时',
+        7:'主路由 RPC 超时',
         8:'返回内容过大或接口不支持', 9:'主路由内部错误', 10:'主路由连接失败',
-        '-32002':'会话无效，请重新登录', '-32003':'无权访问该接口'
+        '-32002':'会话无效，请重新登录'
       }[status] || '主路由调用失败'
       const code = Number.isInteger(Number(status)) ? ' · RPC ' + Number(status) : ''
       failed(label + reason + code)
     }
-    return body.result[1] || {}
+    const data = body.result[1] || {}
+    if (object === plugin && data.error) {
+      const messages = new Map([
+        ['IP','请填写 AP 的局域网 IPv4 地址'], ['PASSWORD','请检查 AP root 密码'],
+        ['PIN','请核实 AP 身份后重新配对'], ['EXPIRED','采集结果已失效，请重试'],
+        ['STORAGE','主路由无法创建临时目录']
+      ])
+      failed(messages.get(data.error) || '主路由 AP 采集插件调用失败')
+    }
+    return data
   }
+  const info = await rpc('检查采集插件', 'info', {}, plugin)
+  if (info && info.version !== 1) failed('请更新主路由 AP 采集插件')
+  const output = info ? await collectWithPlugin(rpc, {ip, password, pin}) :
+    await collectWithFile(rpc, {ip, password, pin})
+  return parseOutput(output, ip, pin)
+}
+
+async function collectWithFile(rpc, {ip, password, pin}) {
   const exec = (stage, script, ...args) => rpc(stage, 'exec', {command:'/bin/sh', params:['-c',script,'ap',...args]})
   const prep = await exec('准备采集', PREPARE)
   if (prep.code === 41) failed('主路由缺少 Dropbear dbclient')
@@ -204,9 +257,14 @@ export async function collectAp(api, config, pairing = false) {
   } finally {
     await exec('清理临时文件', 'rm -rf "$1"', dir).catch(() => {})
   }
+  return output
+}
+
+async function parseOutput(output, ip, pin) {
   const boundary = output.indexOf('\n')
   const actual = output.slice(0, boundary).trim()
   if (actual === 'KEY') failed('SSH 主机密钥不匹配，请核实 AP 身份后移除并重新配对')
+  if (actual === 'CLOSED') failed('AP 关闭了 SSH 连接，请检查 root 密码及 AP 登录限制')
   if (actual === 'AUTH') failed('SSH 认证失败，请检查 root 密码和 dbclient 密码认证支持')
   if (actual === 'ALGO') failed('主路由与 AP 的 SSH 算法不兼容，请检查固件版本')
   if (actual === 'CONNECT' || /^SSH (124|137|143)$/.test(actual)) failed('SSH 连接失败或超时，请检查 AP 的 IP 和 22 端口')
