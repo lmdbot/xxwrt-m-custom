@@ -56,6 +56,10 @@ import LabPanel from './components/LabPanel.vue'
 import appIcon from '../assets/qwrt-chibi-openwrt-router.webp'
 import figurineIcon from '../assets/icons/router-figurine.webp'
 import { LANGUAGES, mountLocalization, savedLanguage, persistLanguage } from './services/localization.js'
+import WirelessApDialog from './components/WirelessApDialog.vue'
+import { useWirelessAps, forgetAps } from './services/useWirelessAps.js'
+import { mergeApStations } from './services/apStations.js'
+import { formatRouterUptime } from './services/routerUptime.js'
 import TerminalDeviceCard from './components/TerminalDeviceCard.vue'
 import { readTerminalSettings, selectTerminalQosBackend, saveTerminalStaticIP, saveTerminalRateLimit, saveHqosGlobal } from './services/terminalManagement.js'
 import { identifyDevice, deviceKindLabel, deviceDisplayName } from './services/deviceIdentity.js'
@@ -582,7 +586,7 @@ const terminalDevices = computed(() => {
     }
     return item
   }
-  // Only current QWRT observations admit rows; OAF only enriches them.
+  // Start with QWRT and merge current AP associations before metadata.
   const candidates = terminalDiscoveryEntries({
     dhcp4: clientData.value.data,
     dhcp6: clientData.value.ipv6,
@@ -604,6 +608,7 @@ const terminalDevices = computed(() => {
       add(item, 'dhcp4')
     }
   }
+  mergeApStations(byMac, apStations.value, clientData.value.hints)
   // OpenAppFilter metadata is permitted only on devices already admitted.
   appFilterUsers.value.users.forEach(user => {
     const mac = String(user.mac || user.macaddr || '').toUpperCase()
@@ -617,7 +622,7 @@ const terminalDevices = computed(() => {
     const hostname = resolveWechatHostname(clientData.value.wechatHostnames, mac, item.name || item.hostname || '')
     const identity = identifyDevice(item.identityName || item.name || item.hostname, mac)
     const { online, onlineKnown } = resolveTerminalRosterPresence({
-      qwrtOnline: item.qwrtOnline === true,
+      qwrtOnline: item.qwrtOnline === true, apOnline: item.apOnline === true,
       qwrtOnlineKnown: item.qwrtOnlineKnown === true
     })
     const connectionType = item.wifi ? 'wireless' : ''
@@ -653,7 +658,7 @@ const filteredClients = computed(() => {
     const online = item.online === true
     if (terminalOnlineFilter.value === 'online' && !online) return false
     if (terminalOnlineFilter.value === 'other' && online) return false
-    return !term || [item.displayName, item.kind, item.ip, item.ip6, item.mac, item.identity.brand?.n]
+    return !term || [item.displayName, item.kind, item.ip, item.ip6, item.mac, item.identity.brand?.n, item.wifi?.ssid, item.wifi?.ap]
       .some(value => String(value || '').toLowerCase().includes(term))
   })
   // Online devices always lead. Keep unconfirmed devices between the two
@@ -774,6 +779,9 @@ function closeAppTool() {
 }
 const client = shallowRef(null)
 const connected = ref(false)
+const {dialog:apDialog, busy:apBusy, error:apError, transport:apTransport, statuses:apStatuses,
+  stations:apStations, refresh:refreshAps, update:updateAp} =
+  useWirelessAps(selectedDeviceId, client, connected, viewMode)
 const waterSloshEnabled = computed(() => effectiveMotion.value && waterPageVisible.value &&
   connected.value && viewMode.value === 'detail' && activeTab.value === 'home' &&
   !settingsOpen.value)
@@ -1019,11 +1027,16 @@ const factoryError = ref('')
 const actionBusy = ref(false)
 const selectedClient = ref(null)
 // Read from the fresh merged roster rather than a stale detail-dialog snapshot.
-const selectedClientConnectionLabel = computed(() => {
+const liveClient = computed(() => {
   const mac = String(selectedClient.value?.mac || '').toUpperCase()
-  const item = terminalDevices.value.find(entry => entry.mac === mac)
-  return formatTerminalConnectionLabel(item)
+  return mac ? terminalDevices.value.find(entry => entry.mac === mac) : selectedClient.value
 })
+const selectedClientConnectionLabel = computed(() => formatTerminalConnectionLabel(liveClient.value))
+const apDetail = computed(() => liveClient.value?.wifi?.ap ? liveClient.value.wifi : null)
+function apPair(first, second, unit = '') {
+  const fmt = n => n == null ? '—' : unit ? n + unit : formatBytes(n)
+  return fmt(first) + ' / ' + fmt(second)
+}
 const terminalDetailEditor = ref('')
 const terminalSettings = ref(null)
 const terminalSettingsBusy = ref(false)
@@ -1478,6 +1491,7 @@ function autoRefreshConnectedClients() {
   const entry = routerPreloadEntry(id, api)
   // A startup preload or manual refresh already owns this RPC batch.
   // Skip this tick instead of queuing another forced fetch.
+  refreshAps()
   if (!entry || entry.clientsPromise) return
   void preloadRouterClients(id, api, { force: true }).catch(() => {
     // On a failed poll the device roster is reset, not treated as fresh.
@@ -1810,6 +1824,7 @@ function closeSettingsPage() {
 async function handleBack() {
   if (factoryBusy.value || connecting.value || actionBusy.value) return 'busy'
   // Consume transient menus and dialogs before changing any page or router.
+  if (apDialog.value) { if (!apBusy.value) apDialog.value = false; return 'dialog' }
   if (terminalDisplayMenuOpen.value) { terminalDisplayMenuOpen.value = false; return 'dialog' }
   if (updateDialog.value) {
     if (downloadBusy.value) return 'busy'
@@ -2143,6 +2158,7 @@ async function saveDeviceEntry() {
     )
     // Never serialize passwords into the saved router list, even transiently.
     // A failed Android Keystore write leaves the editor open for correction.
+    if (sensitiveChanged) await forgetAps(id)
     if (isNative && password && remember) await storeDevicePassword(id,password)
     else if (isNative && (sensitiveChanged || !remember)) await deleteDevicePassword(id)
     const saved = {
@@ -2195,6 +2211,7 @@ async function confirmDeleteDevice() {
   deleteDialog.value = false
   deleteDeviceId.value = ''
   if (!id) return
+  try { await forgetAps(id) } catch { listError.value = '清除 AP 密码失败，请重试'; return }
   sessions.get(id)?.logout()
   sessions.delete(id)
   try { await deleteDevicePassword(id) } catch (e) { listError.value = '删除本地密码失败：' + shortError(e) }
@@ -2499,6 +2516,7 @@ async function refreshDashboard() {
 
 async function fetchClientsInBackground(api = client.value, { force = false } = {}) {
   if (!api?.session || !selectedDeviceId.value) return
+  refreshAps(force)
   return preloadRouterClients(selectedDeviceId.value, api, { force })
 }
 
@@ -3474,6 +3492,9 @@ onUnmounted(() => {
                           aria-label="终端显示与排序"/>
                       </template>
                       <v-list density="compact" min-width="190" elevation="3">
+                        <v-list-item title="无线 AP" prepend-icon="mdi-access-point"
+                          :subtitle="apStatuses.some(ap => ap.error) ? '部分 AP 采集失败' : undefined"
+                          @click="terminalDisplayMenuOpen = false; apDialog = true"/>
                         <v-list-item :title="showIp ? '隐藏 IP 地址' : '显示 IP 地址'"
                           :prepend-icon="showIp ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
                           @click="showIp = !showIp"/>
@@ -3523,7 +3544,7 @@ onUnmounted(() => {
                 :text="terminalView === 'dhcp4' && !clientData.leasesAvailable
                   ? '无法读取 DHCP 租约，请检查 luci-rpc.getDHCPLeases 权限'
                   : '没有对应来源的记录；租约不等于在线状态'"/>
-              <p class="v3-client-evidence">终端由 QWRT 本轮 DHCP、局域网 ARP/NDP 与无线关联发现；租约和历史地址不代表在线，证据不足时不判在线。外置 AP 接入类型可能不可见。</p>
+              <p class="v3-client-evidence">终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在右上角菜单添加无线 AP。</p>
             </div>
             <div class="v3-section-label v3-device-actions-heading">设备管理</div>
             <div class="v3-inline-links v3-device-actions" role="group" aria-label="终端管理工具">
@@ -3966,6 +3987,9 @@ onUnmounted(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+    <WirelessApDialog v-if="apDialog" :statuses="apStatuses" :busy="apBusy" :error="apError"
+      :transport="apTransport" :update="updateAp" :native="isNative" :origin="client?.baseUrl"
+      @close="apDialog = false"/>
     <v-dialog v-model="selectedClient" :fullscreen="smAndDown" max-width="480" :persistent="terminalSaving" class="v3-terminal-detail-dialog xxwrt-v3 mx-dialog-fullscreen mx-dialog-selected-client" :class="{ 'theme-is-dark': dark }">
       <v-card v-if="selectedClient" rounded="xl" class="v3-terminal-detail">
         <v-card-title class="v3-terminal-detail-title">
@@ -3978,25 +4002,39 @@ onUnmounted(() => {
           <header class="v3-terminal-detail-hero">
             <div class="v3-terminal-detail-heading">
               <h2>{{ selectedClient.displayName || selectedClient.name || '未知终端' }}</h2>
-              <v-chip v-if="selectedClient.online === true || selectedClient.onlineKnown === true"
-                size="small" variant="tonal" :color="selectedClient.online ? 'success' : 'error'">
-                {{ selectedClient.online ? '在线' : '离线' }}
+              <v-chip v-if="liveClient?.online === true || liveClient?.onlineKnown === true"
+                size="small" variant="tonal" :color="liveClient?.online ? 'success' : 'error'">
+                {{ liveClient?.online ? '在线' : '离线' }}
               </v-chip>
             </div>
             <p>IPv4　{{ selectedClient.ip || '--' }}</p>
             <p>MAC　{{ selectedClient.mac || '--' }}</p>
-            <small>连接证据：{{ selectedClient.online
-              ? (selectedClient.sources?.includes('wireless') ? 'Wi-Fi 关联' : '网络邻居或可达性')
-              : selectedClient.onlineKnown ? '路由器检测为离线' : '尚无可靠的在线证据' }}</small>
+            <small>连接证据：{{ liveClient?.online
+              ? (liveClient?.sources?.includes('wireless') ? 'Wi-Fi 关联' : '网络邻居或可达性')
+              : liveClient?.onlineKnown ? '路由器检测为离线' : '尚无可靠的在线证据' }}</small>
           </header>
           <h3 class="v3-terminal-detail-section">设备信息</h3>
           <div class="v3-terminal-detail-info">
             <div><span>设备类型</span><strong>{{ selectedClient.kind || '未知' }}</strong></div>
             <div v-if="selectedClientConnectionLabel"><span>连接类型</span><strong>{{ selectedClientConnectionLabel }}</strong></div>
-            <div><span>数据来源</span><strong>{{ selectedClient.sources?.join(' / ') || '--' }}</strong></div>
+            <div><span>数据来源</span><strong>{{ liveClient?.sources?.join(' / ') || '--' }}</strong></div>
             <div><span>IPv6 地址</span><strong>{{ selectedClient.ip6 || '未读取' }}</strong></div>
             <div><span>MAC 地址</span><strong>{{ selectedClient.mac || '--' }}</strong></div>
           </div>
+          <template v-if="apDetail">
+            <h3 class="v3-terminal-detail-section">无线接入</h3>
+            <div class="v3-terminal-detail-info">
+              <div><span>接入 AP</span><strong>{{ apDetail.ap }} · {{ apDetail.device }}</strong></div>
+              <div v-if="apDetail.ssid"><span>SSID</span><strong>{{ apDetail.ssid }}</strong></div>
+              <div v-if="apDetail.channel"><span>信道</span><strong>{{ apDetail.channel }}</strong></div>
+              <div v-if="apDetail.signal != null"><span>信号 / 噪声</span><strong>{{ apPair(apDetail.signal, apDetail.noise, ' dBm') }}</strong></div>
+              <div v-if="apDetail.snr != null"><span>信噪比</span><strong>{{ apDetail.snr }} dB</strong></div>
+              <div v-if="apDetail.rxMbps || apDetail.txMbps"><span>AP 收 / 发速率</span><strong>{{ apPair(apDetail.rxMbps, apDetail.txMbps, ' Mbps') }}</strong></div>
+              <div v-if="apDetail.uptime"><span>关联时长</span><strong>{{ formatRouterUptime(apDetail.uptime) }}</strong></div>
+              <div v-if="apDetail.counters?.rx != null || apDetail.counters?.tx != null"><span>AP 收 / 发流量</span><strong>{{ apPair(apDetail.counters.rx, apDetail.counters.tx) }}</strong></div>
+              <div v-if="apDetail.counters?.rxRate != null || apDetail.counters?.txRate != null"><span>AP 实时收 / 发</span><strong>{{ apPair(apDetail.counters.rxRate, apDetail.counters.txRate) }} /s</strong></div>
+            </div>
+          </template>
           <h3 class="v3-terminal-detail-section">常用操作</h3>
           <div class="v3-terminal-detail-actions" role="group" aria-label="终端管理操作">
             <button type="button" :disabled="!terminalSettings || terminalSaving"
