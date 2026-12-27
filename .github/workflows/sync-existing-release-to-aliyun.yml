@@ -1,103 +1,132 @@
-name: Seed Aliyun Lucky with existing stable APK
+name: Sync latest stable APK to Aliyun
 
 on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      XXWRT_UPDATE_SSH_HOST:
+        required: false
+      XXWRT_UPDATE_SSH_USER:
+        required: false
+      XXWRT_UPDATE_SSH_PRIVATE_KEY:
+        required: false
+      XXWRT_UPDATE_SSH_KNOWN_HOSTS:
+        required: false
+  # Mirror-only changes should re-sync the published APK without rebuilding it.
   push:
-    branches: [feature/aliyun-static-apk-updates]
+    branches: [main]
     paths:
       - ".github/workflows/sync-existing-release-to-aliyun.yml"
-  workflow_dispatch:
+      - ".github/scripts/aliyun-ssh.sh"
 
 permissions:
   contents: read
 
+concurrency:
+  group: xxwrt-aliyun-mirror
+  cancel-in-progress: false
+
 jobs:
   sync:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Download and verify published v2.0.20 APK
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            docs/releases
+            ui/material-prototype/package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Verify the latest signed GitHub Release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="2.0.20"
-          TAG="v$VERSION"
-          APK="XX-WRT-Material-v$VERSION.apk"
-          mkdir -p "$RUNNER_TEMP/xxwrt-seed"
-          cd "$RUNNER_TEMP/xxwrt-seed"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$APK" --dir .
-          test -s "$APK"
-          EXPECTED="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="XX-WRT-Material-v2.0.20.apk") | .digest')"
-          [[ "$EXPECTED" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Release APK has no trusted sha256 digest"; exit 1; }
-          EXPECTED_SHA="${EXPECTED#sha256:}"
-          ACTUAL_SHA="$(sha256sum "$APK" | awk '{print $1}')"
-          [[ "$ACTUAL_SHA" == "$EXPECTED_SHA" ]] || { echo "::error::GitHub Release APK checksum mismatch"; exit 1; }
-          SIZE="$(stat -c '%s' "$APK")"
-          jq -n \
-            --arg version "$VERSION" \
-            --arg tag "$TAG" \
-            --arg title "XX-WRT管理器 $TAG" \
-            --arg apkName "$APK" \
-            --arg apkUrl "https://update.12130812.xyz/$APK" \
-            --arg releaseUrl "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
-            --arg githubApkUrl "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" \
-            --argjson apkSize "$SIZE" \
-            --arg sha256 "$ACTUAL_SHA" \
-            '{schemaVersion:1,version:$version,tag:$tag,title:$title,apkName:$apkName,apkUrl:$apkUrl,releaseUrl:$releaseUrl,githubApkUrl:$githubApkUrl,apkSize:$apkSize,sha256:$sha256}' \
-            > version.json
-          echo "Release APK verified (size: $SIZE bytes, sha256: $ACTUAL_SHA)"
-      - name: Upload real APK and version.json to Aliyun
-        shell: bash
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          TAG="$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' "$RUNNER_TEMP/release.json")"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid release tag"; exit 1; }
+          APP_VERSION="${TAG#v}"
+          if [[ "$APP_VERSION" != "$(jq -er .version ui/material-prototype/package.json)" ]]; then
+            echo "::notice::Build and latest stable release differ. Skipping stale or unpublished version."
+            exit 0
+          fi
+          APP_APK_NAME="XX-WRT-Material-$TAG.apk"
+          EXPECTED="$(jq -er --arg apk "$APP_APK_NAME" '.assets[] | select(.name == $apk and .state == "uploaded") | .digest' "$RUNNER_TEMP/release.json")"
+          [[ "$EXPECTED" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::Missing GitHub SHA-256"; exit 1; }
+          mkdir -p dist/material-preview
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$APP_APK_NAME" --dir dist/material-preview
+          echo "${EXPECTED#sha256:}  dist/material-preview/$APP_APK_NAME" | sha256sum -c -
+          test -s "docs/releases/$TAG.md"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "APP_APK_NAME=$APP_APK_NAME" >> "$GITHUB_ENV"
+
+      - name: Publish via public IPv4 SSH on port 22
+        if: env.APP_VERSION != ''
         env:
           UPDATE_HOST: ${{ secrets.XXWRT_UPDATE_SSH_HOST }}
           UPDATE_USER: ${{ secrets.XXWRT_UPDATE_SSH_USER }}
           UPDATE_PRIVATE_KEY: ${{ secrets.XXWRT_UPDATE_SSH_PRIVATE_KEY }}
           UPDATE_KNOWN_HOSTS: ${{ secrets.XXWRT_UPDATE_SSH_KNOWN_HOSTS }}
-          UPDATE_PORT: ${{ vars.XXWRT_UPDATE_SSH_PORT || '22' }}
         run: |
           set -euo pipefail
-          for name in UPDATE_HOST UPDATE_USER UPDATE_PRIVATE_KEY UPDATE_KNOWN_HOSTS; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing SSH deployment configuration: $name"
-              exit 1
-            fi
-          done
-          [[ "$UPDATE_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "::error::Invalid SSH port"; exit 1; }
-          umask 077
-          SSH_DIR="$RUNNER_TEMP/xxwrt-seed-ssh"
-          mkdir -p "$SSH_DIR"
-          printf '%s\n' "$UPDATE_PRIVATE_KEY" > "$SSH_DIR/id_deploy"
-          printf '%s\n' "$UPDATE_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
-          chmod 600 "$SSH_DIR/id_deploy" "$SSH_DIR/known_hosts"
-          trap 'rm -rf "$SSH_DIR"' EXIT
-          SSH_ARGS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -p "$UPDATE_PORT" )
-          SCP_ARGS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -P "$UPDATE_PORT" )
-          DEST="${UPDATE_USER}@${UPDATE_HOST}"
-          DIR="/srv/app-updates"
-          APK="XX-WRT-Material-v2.0.20.apk"
-          SOURCE="$RUNNER_TEMP/xxwrt-seed"
-          ssh "${SSH_ARGS[@]}" "$DEST" "test -d '$DIR' && test -w '$DIR'"
-          scp "${SCP_ARGS[@]}" "$SOURCE/$APK" "$DEST:$DIR/$APK.uploading"
-          ssh "${SSH_ARGS[@]}" "$DEST" "mv -f -- '$DIR/$APK.uploading' '$DIR/$APK'"
-          scp "${SCP_ARGS[@]}" "$SOURCE/version.json" "$DEST:$DIR/version.json.uploading"
-          ssh "${SSH_ARGS[@]}" "$DEST" "mv -f -- '$DIR/version.json.uploading' '$DIR/version.json'"
-          echo "Real APK and version.json uploaded. Files are intentionally retained on server."
-      - name: Verify real files through public Lucky HTTPS
-        shell: bash
+          if [[ -z "$UPDATE_HOST$UPDATE_USER$UPDATE_PRIVATE_KEY$UPDATE_KNOWN_HOSTS" ]]; then
+            echo "::notice::Mirror not configured. GitHub Release only."
+            exit 0
+          fi
+          source .github/scripts/aliyun-ssh.sh
+          ssh "${SSH_OPTIONS[@]}" "$DEST" "test -d '$REMOTE_DIR' && test -w '$REMOTE_DIR'"
+
+          APK="dist/material-preview/${APP_APK_NAME}"
+          MANIFEST="$RUNNER_TEMP/version.json"
+          test -s "$APK"
+          APK_SIZE="$(stat -c '%s' "$APK")"
+          APK_SHA256="$(sha256sum "$APK" | cut -d' ' -f1)"
+          RELEASE_NOTES="docs/releases/v${APP_VERSION}.md"
+          test -s "$RELEASE_NOTES" || { echo "::error::Release notes missing: $RELEASE_NOTES"; exit 1; }
+          jq -n \
+            --rawfile releaseNotes "$RELEASE_NOTES" \
+            --arg version "$APP_VERSION" \
+            --arg tag "v${APP_VERSION}" \
+            --arg title "XX-WRT管理器 v${APP_VERSION}" \
+            --arg apkName "$APP_APK_NAME" \
+            --arg apkUrl "https://update.12130812.xyz/${APP_APK_NAME}" \
+            --arg releaseUrl "https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${APP_VERSION}" \
+            --arg githubApkUrl "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${APP_VERSION}/${APP_APK_NAME}" \
+            --argjson apkSize "$APK_SIZE" \
+            --arg sha256 "$APK_SHA256" \
+            '{schemaVersion:1,version:$version,tag:$tag,title:$title,apkName:$apkName,apkUrl:$apkUrl,releaseUrl:$releaseUrl,githubApkUrl:$githubApkUrl,apkSize:$apkSize,sha256:$sha256,releaseNotes:$releaseNotes}' \
+            > "$MANIFEST"
+
+          # Publish the entire APK before making its version visible to clients.
+          STAGE=".xxwrt-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          scp "${SCP_OPTIONS[@]}" "$APK" "$DEST:$REMOTE_DIR/$STAGE.apk.tmp"
+          scp "${SCP_OPTIONS[@]}" "$MANIFEST" "$DEST:$REMOTE_DIR/$STAGE.json.tmp"
+          MANIFEST_SHA256="$(sha256sum "$MANIFEST" | cut -d' ' -f1)"
+          ssh "${SSH_OPTIONS[@]}" "$DEST" "cd '$REMOTE_DIR' &&
+            echo '$APK_SHA256  $STAGE.apk.tmp' | sha256sum -c - &&
+            echo '$MANIFEST_SHA256  $STAGE.json.tmp' | sha256sum -c - &&
+            chmod 0644 '$STAGE.apk.tmp' '$STAGE.json.tmp' &&
+            mv -- '$STAGE.apk.tmp' '$APP_APK_NAME' &&
+            mv -- '$STAGE.json.tmp' version.json"
+          echo "Verified mirror APK SHA256: $APK_SHA256"
+          # Delete only obsolete canonical Material APKs; keep the latest five.
+          # Verify version.json and its advertised APK before deleting anything.
+          ssh "${SSH_OPTIONS[@]}" "$DEST" "python3 - '$REMOTE_DIR' 5" < "$GITHUB_WORKSPACE/.github/scripts/prune_mirror_apks.py"
+          echo "MIRROR_PUBLISHED=true" >> "$GITHUB_ENV"
+          echo "Aliyun mirror published: v${APP_VERSION}; retaining newest five APKs"
+
+      - name: Check public Lucky download
+        if: env.MIRROR_PUBLISHED == 'true'
+        continue-on-error: true
         run: |
           set -euo pipefail
-          BASE="https://update.12130812.xyz"
-          SOURCE="$RUNNER_TEMP/xxwrt-seed"
-          curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
-            --connect-timeout 10 --max-time 45 "$BASE/version.json" -o "$RUNNER_TEMP/version.remote.json"
-          jq -e '.schemaVersion==1 and .version=="2.0.20" and .apkName=="XX-WRT-Material-v2.0.20.apk"' "$RUNNER_TEMP/version.remote.json" >/dev/null
-          diff -u "$SOURCE/version.json" "$RUNNER_TEMP/version.remote.json"
-          curl --fail --silent --show-error --location --retry 3 --retry-delay 2 \
-            --connect-timeout 10 --max-time 90 "$BASE/XX-WRT-Material-v2.0.20.apk" -o "$RUNNER_TEMP/downloaded.apk"
-          EXPECTED_SHA="$(jq -r '.sha256' "$SOURCE/version.json")"
-          DOWNLOADED_SHA="$(sha256sum "$RUNNER_TEMP/downloaded.apk" | awk '{print $1}')"
-          [[ "$DOWNLOADED_SHA" == "$EXPECTED_SHA" ]] || { echo "::error::Public HTTPS APK SHA-256 mismatch"; exit 1; }
-          echo "PASS: version.json returned exactly the published metadata"
-          echo "PASS: APK downloaded via Lucky HTTPS and SHA-256 matched"
-          echo "PASS: both files remain stored at /srv/app-updates"
+          URL="https://update.12130812.xyz"
+          curl -fsS --max-time 20 --retry 2 "$URL/version.json" -o "$RUNNER_TEMP/public.json"
+          cmp "$RUNNER_TEMP/version.json" "$RUNNER_TEMP/public.json"
+          curl -fsS --max-time 90 --retry 1 "$URL/$APP_APK_NAME" -o "$RUNNER_TEMP/public.apk"
+          cmp "dist/material-preview/$APP_APK_NAME" "$RUNNER_TEMP/public.apk"
+          echo "Public manifest and APK match the release."

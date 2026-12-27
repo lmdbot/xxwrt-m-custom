@@ -1,12 +1,6 @@
 name: Verify Aliyun Lucky update mirror
 
 on:
-  push:
-    branches: [feature/aliyun-static-apk-updates]
-    paths:
-      - ".github/workflows/test-aliyun-update.yml"
-      - ".github/scripts/prune_mirror_apks.py"
-      - ".github/scripts/test_prune_mirror_apks.py"
   workflow_dispatch:
 
 permissions:
@@ -14,11 +8,14 @@ permissions:
 
 jobs:
   smoke:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -42,27 +39,8 @@ jobs:
           UPDATE_USER: ${{ secrets.XXWRT_UPDATE_SSH_USER }}
           UPDATE_PRIVATE_KEY: ${{ secrets.XXWRT_UPDATE_SSH_PRIVATE_KEY }}
           UPDATE_KNOWN_HOSTS: ${{ secrets.XXWRT_UPDATE_SSH_KNOWN_HOSTS }}
-          UPDATE_PORT: ${{ vars.XXWRT_UPDATE_SSH_PORT || '22' }}
         run: |
-          set -euo pipefail
-          for name in UPDATE_HOST UPDATE_USER UPDATE_PRIVATE_KEY UPDATE_KNOWN_HOSTS; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing GitHub Actions Secret: $name"
-              exit 1
-            fi
-          done
-          [[ "$UPDATE_PORT" =~ ^[0-9]{1,5}$ ]] || { echo "::error::Invalid SSH port"; exit 1; }
-          umask 077
-          SSH_DIR="$RUNNER_TEMP/xxwrt-mirror-smoke"
-          mkdir -p "$SSH_DIR"
-          trap 'rm -rf "$SSH_DIR"' EXIT
-          printf '%s\n' "$UPDATE_PRIVATE_KEY" > "$SSH_DIR/id_deploy"
-          printf '%s\n' "$UPDATE_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
-          chmod 600 "$SSH_DIR/id_deploy" "$SSH_DIR/known_hosts"
-          SSH_OPTIONS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -p "$UPDATE_PORT" )
-          SCP_OPTIONS=( -i "$SSH_DIR/id_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -P "$UPDATE_PORT" )
-          DEST="${UPDATE_USER}@${UPDATE_HOST}"
-          REMOTE_DIR="/srv/app-updates"
+          source .github/scripts/aliyun-ssh.sh
           PROBE_NAME="xxwrt-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
           PROBE_CONTENT="xxwrt-mirror-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           PROBE_PATH="$RUNNER_TEMP/$PROBE_NAME"
