@@ -89,8 +89,9 @@ export function neighborEvidence(table, mac, ...addresses) {
 
 // External APs are invisible to iwinfo on the main router. Never infer
 // wired attachment merely from br-lan or a stale ARP record.
-export function resolveTerminalRosterPresence({qwrtOnline = false, qwrtOnlineKnown = false} = {}) {
-  return {online: qwrtOnline === true, onlineKnown: qwrtOnline === true || qwrtOnlineKnown === true}
+export function resolveTerminalRosterPresence({qwrtOnline = false, qwrtOnlineKnown = false, apOnline = false} = {}) {
+  const online = qwrtOnline === true || apOnline === true
+  return {online, onlineKnown: online || qwrtOnlineKnown === true}
 }
 
 export function discoverLanNeighbors(table, lanDevices, hints = {}) {

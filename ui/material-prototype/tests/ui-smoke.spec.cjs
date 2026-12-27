@@ -2088,3 +2088,62 @@ test('MaoFan WAN history is visible at first login without a local rate and stay
   await expect(detailed).toHaveCount(0)
   expect(historyReads).toBeGreaterThanOrEqual(2)
 })
+
+test('remote AP pairs via the main router, enriches live client details and drops stale Wi-Fi on failure',async({page})=>{
+  const origin = 'https://router.example.org'
+  const ip = '192.168.100.2'
+  const pin = ip + ' ssh-rsa ' + 'A'.repeat(48)
+  const password = "mock-AP-'$123"
+  const writes = []
+  let offline = false
+  await page.route('**/ubus', async route => {
+    if (route.request().method() === 'OPTIONS') return handler(route)
+    const req = route.request().postDataJSON()
+    const [,object,method,args] = req.params || []
+    if (object !== 'file' || !(method === 'write' || args?.params?.[2] === 'ap')) return handler(route)
+    expect(route.request().url()).toBe(origin + '/ubus')
+    let output = {}
+    if (method === 'write') writes.push(args.data)
+    else if (args.params[1].includes('mktemp')) output = {code:0,stdout:'/tmp/xxwrt-ap.ABC12345'}
+    else if (args.params[1].includes('dbclient -T')) output = offline ? {code:43} :
+      {code:0,stdout:pin + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
+        'AA:BB:CC:DD:EE:FF  192.168.100.66 0x1 -53 dBm -95 dBm 42 1201M 80 0 0 0 866M\n' +
+        '02:00:00:00:00:33  192.168.100.33 0x1 -62 dBm -98 dBm 36 144M 20 0 0 0 72M\n===OK===\n===TRAFFIC===\n{}'}
+    await route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
+      body:JSON.stringify({jsonrpc:'2.0',id:req.id,result:[0,output]})})
+  })
+  await page.addInitScript(address=>localStorage.setItem('xxwrt_material_saved_devices_v1',JSON.stringify([
+    {id:'remote-ap',name:'主路由',address,username:'root',createdAt:Date.now(),rememberPassword:false}
+  ])),origin)
+  await page.goto('/')
+  await page.getByRole('textbox',{name:'路由器密码'}).fill('mock-login')
+  await page.getByRole('button',{name:'登录并进入'}).click()
+  await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
+  await page.getByRole('button',{name:'设备',exact:true}).click()
+  await page.getByRole('button',{name:'终端显示与排序'}).click()
+  await page.getByText('无线 AP',{exact:true}).click()
+  await page.getByLabel('AP 内网 IP 地址').fill(ip)
+  await page.getByLabel('AP root 密码').fill(password)
+  await page.getByRole('button',{name:'测试并添加'}).click()
+  await expect(page.getByRole('dialog')).toContainText('无线终端 · 2')
+  expect(writes[0]).toBe('\n'+password+'\n')
+  expect(await page.evaluate(()=>JSON.stringify(localStorage))).not.toContain(password)
+  await page.getByRole('button',{name:'关闭无线 AP'}).click()
+  const row = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
+  const onlyAp = page.locator('.terminal-tile').filter({hasText:'02:00:00:00:00:33'})
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('192.168.100.88')
+  await expect(row).toContainText('-53 dBm')
+  await expect(onlyAp).toHaveCount(1)
+  await row.click()
+  await expect(page.getByRole('dialog')).toContainText('Home5')
+  await expect(page.getByRole('dialog')).toContainText('1201 Mbps / 866 Mbps')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  offline = true
+  await page.getByRole('button',{name:'刷新当前页面'}).click()
+  await expect(onlyAp).toHaveCount(0)
+  await expect(row).toHaveCount(1)
+  await expect(row).not.toContainText('-53 dBm')
+  expect(writes.at(-1)).toBe(pin+'\n'+password+'\n')
+})
