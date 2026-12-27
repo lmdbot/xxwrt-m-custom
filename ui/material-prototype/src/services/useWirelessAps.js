@@ -53,7 +53,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
     } catch (e) {
       if (token !== epoch || !profiles.value.includes(profile)) return
       const reason = message(e)
-      const wait = /认证失败|密钥不匹配/.test(reason) ? Infinity : 60000
+      const wait = /认证失败|关闭了 SSH|密钥不匹配|权限不足/.test(reason) ? Infinity : 60000
       snapshots.value[ip] = {error:reason, rows:[], retry:Date.now() + wait}
     } finally {
       if (token === epoch) pending.delete(ip)
