@@ -274,7 +274,7 @@ async function parseOutput(output, ip, pin, revision) {
   if (header === 'STORAGE') failed('主路由无法保存 AP 采集结果，请检查临时目录')
   const update = '请在主路由更新 AP 采集插件后重试'
   if (header === 'NOPIN') failed('主路由未记录 AP 主机密钥。' + (revision < 2 ? update :
-    '请检查主路由的 dbclient 是否支持写入 known_hosts，或安装 openssh-keyscan'))
+    '若缺少 ssh-keyscan，请在主路由安装 openssh-client-utils。若已安装，请检查 AP 的 SSH 服务和 22 端口。'))
   if (header === 'KEYFORMAT' || !header || boundary < 0)
     failed('主路由未返回完整的 AP 主机密钥。' + (revision < 2 ? update : '请检查主路由的 SSH 客户端'))
 

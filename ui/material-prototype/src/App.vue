@@ -792,7 +792,7 @@ function closeAppTool() {
 const client = shallowRef(null)
 const connected = ref(false)
 const {dialog:apDialog, openDialog:showApDialog, busy:apBusy, error:apError, transport:apTransport, statuses:apStatuses,
-  stations:apStations, refresh:refreshAps, update:updateAp} =
+  stations:apStations, refresh:refreshAps, update:updateAp, installKeyscan} =
   useWirelessAps(selectedDeviceId, client, connected, viewMode)
 const waterSloshEnabled = computed(() => effectiveMotion.value && waterPageVisible.value &&
   connected.value && viewMode.value === 'detail' && activeTab.value === 'home' &&
@@ -4018,7 +4018,7 @@ onUnmounted(() => {
       </v-card>
     </v-dialog>
     <WirelessApDialog v-if="apDialog" :initial-ip="apEditIp" :statuses="apStatuses" :busy="apBusy" :error="apError"
-      :transport="apTransport" :update="updateAp" :native="isNative" :origin="client?.baseUrl"
+      :transport="apTransport" :update="updateAp" :install-keyscan="installKeyscan" :native="isNative" :origin="client?.baseUrl"
       @close="apDialog = false"/>
     <v-dialog v-model="selectedClient" :fullscreen="smAndDown" max-width="480" :persistent="terminalSaving" class="v3-terminal-detail-dialog xxwrt-v3 mx-dialog-fullscreen mx-dialog-selected-client" :class="{ 'theme-is-dark': dark }">
       <v-card v-if="selectedClient" rounded="xl" class="v3-terminal-detail">

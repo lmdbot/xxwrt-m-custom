@@ -159,10 +159,10 @@ test('file.exec denied before pairing explains installer without sending a passw
   }
 })
 
-function pluginRouter() {
+function pluginRouter(reply) {
   const api=router()
   const ticket='f67c9c21-5dcd-480d-9c7d-87635a8a9f97'
-  const bytes=Buffer.from(pin+'\n'+sample+JSON.stringify({...hw,pad:'大'.repeat(4000)}))
+  const bytes=Buffer.from(reply || pin+'\n'+sample+JSON.stringify({...hw,pad:'大'.repeat(4000)}))
   api.httpRequest=async(_,options)=>{
     const {object,method,args}=options.data
     api.calls.push(options)
@@ -170,7 +170,7 @@ function pluginRouter() {
       return {status:403}
     if (method==='start' && api.deny) return {status:200,data:{result:[6]}}
     if (method==='read' && args.ticket!==ticket) return {status:403}
-    const data=method==='info'?{version:1}:method==='start'?{ticket}:
+    const data=method==='info'?{version:1,revision:2}:method==='start'?{ticket}:
       {size:bytes.length,hex:api.truncate?'00':bytes.subarray(8192*args.page,8192*(args.page+1)).toString('hex')}
     return {status:200,data:{result:[0,data]}}
   }
@@ -215,4 +215,11 @@ test('unavailable, malformed and mismatched keys stop pairing without trusting t
     api.output=header+'\n'+pin+'\n'+sample
     await assert.rejects(collectAp(api,{ip,password},true),reason)
   }
+})
+
+test('revision 2 missing key offers the OpenWrt package without re-sending credentials',async()=>{
+  const api=pluginRouter('NOPIN\n')
+  await assert.rejects(collectAp(api,{ip,password},true),e=>
+    /ssh-keyscan.*openssh-client-utils/.test(e.message) && !e.message.includes(password))
+  assert.deepEqual(api.calls.map(c=>c.data.method),['info','start','read'])
 })
