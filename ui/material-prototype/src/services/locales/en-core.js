@@ -1,6 +1,7 @@
 // English translations for core navigation, settings, device management, and monitoring.
 // Keys are the source Simplified Chinese UI strings.
 export default {
+  "有线接入（推断）": "Wired (inferred)",
   "终端视图": "Client view",
   "全部终端": "All clients",
   "无线设备列表": "Wireless clients",

@@ -22,6 +22,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
   const dialog = ref(false), busy = ref(false), error = ref('')
   let storageFailed = false
   const profiles = shallowRef([])
+  const profilesReady = ref(false)
   const snapshots = ref({})
   const transport = computed(() => client.value ? relayTransport(client.value) : 'blocked')
   const statuses = computed(() => profiles.value.map(({ip,lanOrigin}) => ({
@@ -35,6 +36,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
   function reset() {
     epoch++
     storageFailed = false
+    profilesReady.value = false
     profiles.value = []
     snapshots.value = {}
     pending.clear()
@@ -73,6 +75,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
       const saved = native ? await SecureStorage.get(key(id)) : transient.get(id)
       if (token !== epoch) return
       profiles.value = Array.isArray(saved) ? saved : []
+      profilesReady.value = true
     } catch {
       if (token === epoch) {
         storageFailed = true
@@ -154,5 +157,5 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
       if (token === epoch) busy.value = false
     }
   }
-  return {dialog, openDialog, busy, error, transport, statuses, stations, refresh, update, installKeyscan}
+  return {dialog, openDialog, busy, error, transport, statuses, stations, profilesReady, refresh, update, installKeyscan}
 }

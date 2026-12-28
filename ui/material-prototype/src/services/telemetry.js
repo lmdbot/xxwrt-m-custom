@@ -120,7 +120,9 @@ export async function readWirelessStations(client) {
   const names = Array.isArray(raw?.devices) ? raw.devices :
     Array.isArray(raw) ? raw : []
   const devices = names.map(x => typeof x === 'string' ? x : x?.name)
-    .filter(x => SAFE_DEVICE.test(String(x))).slice(0, 16)
+    .filter(x => typeof x === 'string' && SAFE_DEVICE.test(x)).slice(0, 16)
+  let incomplete = names.length !== devices.length || (raw != null && !Array.isArray(raw?.devices) && !Array.isArray(raw))
+  let hasApList = false
   const results = await Promise.all(devices.map(async dev => {
     const [status, info] = await Promise.all([
       client.call('iwinfo', 'assoclist', {device: dev}, true).catch(() => null),
@@ -131,7 +133,13 @@ export async function readWirelessStations(client) {
     const band = freq >= 5925 && freq <= 7125 ? '6G' :
       freq >= 4900 && freq < 5925 ? '5G' : freq >= 2400 && freq <= 2500 ? '2.4G' : ''
     const clients = Array.isArray(status?.results) ? status.results :
-      Array.isArray(status?.assoclist) ? status.assoclist : []
+      Array.isArray(status?.assoclist) ? status.assoclist : null
+    // A failed read must not be treated as a successful empty association list.
+    if (!clients) {
+      incomplete = true
+      return []
+    }
+    hasApList = true
     return clients.map(c => ({
       device: dev, band, ssid: info?.ssid || '', channel: info?.channel ?? null,
       mac: String(c.mac || c.macaddr || '--').toUpperCase(),
@@ -141,5 +149,5 @@ export async function readWirelessStations(client) {
       connected: c.connected_time ?? c.connected ?? null
     }))
   }))
-  return { available: raw != null, stations: results.flat() }
+  return { available: raw != null, stations: results.flat(), hasApList, incomplete }
 }

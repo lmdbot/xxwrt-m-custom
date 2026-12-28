@@ -74,7 +74,7 @@ const title = computed(() => '查看终端 ' + (props.item.displayName || props.
       <TerminalTraffic v-if="wireless && (item.traffic?.rxBps != null || item.traffic?.txBps != null)" :item="item"/>
       <div v-else class="client-address">
         <span class="terminal-mac" :title="address">{{ address }}</span>
-        <span v-if="connectionLabel && !wireless" class="client-band" :class="{ low: connectionLabel === '2.4G' }">
+        <span v-if="connectionLabel && !wireless" class="client-band" :class="{ low: connectionLabel === '2.4G', 'text-medium-emphasis': item.connectionType === 'wired' }">
           <v-icon :icon="item.connectionType === 'wireless' ? 'mdi-wifi' : 'mdi-ethernet'" size="15"/>
           {{ connectionLabel }}
         </span>

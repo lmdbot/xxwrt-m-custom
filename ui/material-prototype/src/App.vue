@@ -15,7 +15,7 @@ import openwrtAppIconBase64 from '../assets/icons/openwrt-brand.png.b64?raw'
 import { readLanDhcpStatus } from './services/networkInterfaceConfig.js'
 import { resolveWechatHostname } from './services/wechatHostnames.js'
 import { compareDeviceTrafficDescending } from './services/deviceTraffic.js'
-import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, formatTerminalConnectionLabel } from './services/terminalPresence.js'
+import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, canInferWired, terminalConnectionType, formatTerminalConnectionLabel } from './services/terminalPresence.js'
 import { loadPairedRoutes, removePairedRoute, readRouterIdentity, sameRouterIdentity } from './services/labFeatures.js'
 import { describeNavigationMotion, playInterfaceMotion } from './services/motionEngine.js'
 import { VGlass } from '@daisigu/vue-liquid-glass'
@@ -619,6 +619,8 @@ const terminalDevices = computed(() => {
     existing.sources.add('oaf')
     existing.name ||= user.nickname || user.name || user.hostname || ''
   })
+  const inferWired = apProfilesReady.value && canInferWired(
+    apStatuses.value, wifiClientData.value, networkHardware.value.wireless.length > 0)
   return [...byMac.values()].map(item => {
     const mac = String(item.mac || '').toUpperCase()
     const hostname = resolveWechatHostname(clientData.value.wechatHostnames, mac, item.name || item.hostname || '')
@@ -627,7 +629,7 @@ const terminalDevices = computed(() => {
       qwrtOnline: item.qwrtOnline === true, apOnline: item.apOnline === true,
       qwrtOnlineKnown: item.qwrtOnlineKnown === true
     })
-    const connectionType = item.wifi ? 'wireless' : ''
+    const connectionType = terminalConnectionType({wifi:item.wifi, online, mac}, inferWired)
     const connectionBand = item.wifi?.band || ''
     return {
       ...item,
@@ -793,7 +795,7 @@ function closeAppTool() {
 const client = shallowRef(null)
 const connected = ref(false)
 const {dialog:apDialog, openDialog:showApDialog, busy:apBusy, error:apError, transport:apTransport, statuses:apStatuses,
-  stations:apStations, refresh:refreshAps, update:updateAp, installKeyscan} =
+  stations:apStations, profilesReady:apProfilesReady, refresh:refreshAps, update:updateAp, installKeyscan} =
   useWirelessAps(selectedDeviceId, client, connected, viewMode)
 const waterSloshEnabled = computed(() => effectiveMotion.value && waterPageVisible.value &&
   connected.value && viewMode.value === 'detail' && activeTab.value === 'home' &&
@@ -1044,7 +1046,8 @@ const liveClient = computed(() => {
   const mac = String(selectedClient.value?.mac || '').toUpperCase()
   return mac ? terminalDevices.value.find(entry => entry.mac === mac) : selectedClient.value
 })
-const selectedClientConnectionLabel = computed(() => formatTerminalConnectionLabel(liveClient.value))
+const selectedClientConnectionLabel = computed(() => liveClient.value?.connectionType === 'wired'
+  ? '有线接入（推断）' : formatTerminalConnectionLabel(liveClient.value))
 const apDetail = computed(() => liveClient.value?.wifi)
 const sourceNames = {dhcp4:'DHCPv4', dhcp6:'DHCPv6', wireless:'Wi-Fi', neighbor:'邻居发现', oaf:'应用用户', AP:'AP'}
 function apPair(first, second, unit = '') {

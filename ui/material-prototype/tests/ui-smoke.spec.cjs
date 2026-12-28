@@ -515,6 +515,12 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await page.getByRole('button',{name:'设备',exact:true}).click()
   const neighbor = page.locator('.terminal-tile[data-mac="02:00:00:00:00:99"]')
   await expect(neighbor.locator('.terminal-online-dot')).toHaveClass(/is-online/)
+  await expect(neighbor.locator('.client-band')).toHaveText('有线')
+  await expect(neighbor.locator('.mdi-ethernet')).toBeVisible()
+  await neighbor.click()
+  await expect(page.getByRole('dialog')).toContainText('有线接入（推断）')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const before = reads
   live = false
   await page.getByRole('button',{name:'刷新当前页面'}).click()
@@ -1905,6 +1911,7 @@ test('compact terminal rows prioritize online devices, switch addresses and show
   expect(groups).toContain(2)
   expect(groups).toEqual([...groups].sort())
   const offlineCards = cards.filter({has:page.locator('.terminal-online-dot.is-offline')})
+  await expect(offlineCards.locator('.client-band')).toHaveCount(0)
   await expect(offlineCards.first()).toContainText('F0:EE:7A:91:AA:12')
   await expect(offlineCards.last()).toContainText('A6:83:E7:2C:91:0F')
 
@@ -1927,6 +1934,8 @@ test('compact terminal rows prioritize online devices, switch addresses and show
 
 
   const dualStack = cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})
+  await expect(dualStack.locator('.client-band')).toHaveText('有线')
+  await expect(cards.filter({hasText:'11:22:33:44:55:66'}).locator('.client-band')).toHaveText('Wi-Fi')
   const traffic = dualStack.getByRole('group',{name:'终端流量'})
   await expect(traffic.getByText('1.0 KB/s',{exact:true})).toBeVisible()
   await expect(traffic.getByText('0 B/s',{exact:true})).toBeVisible()
@@ -2220,6 +2229,7 @@ test('remote AP pairs via the main router, enriches live client details and drop
   await expect(onlyAp).toHaveCount(0)
   await expect(row).toHaveCount(1)
   await expect(row).not.toContainText('5G')
+  await expect(row.locator('.client-band')).toHaveCount(0)
   await page.getByRole('button',{name:'网络',exact:true}).click()
   await page.locator('.v3-network-home .v3-feature-list button').filter({hasText:'无线设备'}).click()
   await expect(list).toContainText(ip)
