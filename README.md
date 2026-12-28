@@ -2,7 +2,7 @@
 
 **面向 QWRT / OpenWrt 的 Android 路由器管理应用**。提供多设备管理、系统监控、终端与网络信息查看，以及常用路由器服务和插件的集中管理。界面基于 Material Design，支持标准与 Liquid Glass 两种底部导航样式。
 
-当前 `main` 对应 **Material 3.0 的 Design A UI/UX 实施版（v3.0.2）**；功能依据 `doc/` 详细设计，仍需针对目标固件和插件进行真机兼容性验证，应用通过路由器的 **ubus JSON-RPC、UCI 及已授权的插件接口**获取数据和执行操作。可用功能取决于路由器固件、已安装插件和 RPC 权限。
+当前 `main` 对应 **Material 3.0（v3.0.61）**。功能依据 `doc/` 详细设计，仍需针对目标固件和插件进行真机兼容性验证，应用通过路由器的 **ubus JSON-RPC、UCI 及已授权的插件接口**获取数据和执行操作。可用功能取决于路由器固件、已安装插件和 RPC 权限。
 
 ## 项目宣传图
 
@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.60** |
-| Android `versionCode` | `3000060` |
+| 应用版本 | **3.0.61** |
+| Android `versionCode` | `3000061` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |

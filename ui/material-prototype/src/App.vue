@@ -61,6 +61,7 @@ import WirelessApDialog from './components/WirelessApDialog.vue'
 import { useWirelessAps, forgetAps } from './services/useWirelessAps.js'
 import { mergeApStations } from './services/apStations.js'
 import { formatRouterUptime } from './services/routerUptime.js'
+import TerminalTraffic from './components/TerminalTraffic.vue'
 import TerminalDeviceCard from './components/TerminalDeviceCard.vue'
 import { readTerminalSettings, selectTerminalQosBackend, saveTerminalStaticIP, saveTerminalRateLimit, saveHqosGlobal } from './services/terminalManagement.js'
 import { identifyDevice, deviceKindLabel, deviceDisplayName } from './services/deviceIdentity.js'
@@ -648,17 +649,22 @@ const terminalDevices = computed(() => {
     }
   })
 })
+const wirelessTab = ref(false)
+const wirelessClients = computed(() => terminalDevices.value.filter(item => item.wifi))
+function selectClientTab(wireless) {
+  if (wirelessTab.value === wireless) return
+  wirelessTab.value = wireless
+  clientSearch.value = ''
+}
 const filteredClients = computed(() => {
   const term = String(clientSearch.value || '').trim().toLowerCase()
-  const sourceList = terminalView.value === 'all' ? terminalDevices.value
-    : terminalDevices.value.filter(item =>
-      terminalView.value === 'wireless'
-        ? item.connectionType === 'wireless'
-        : item.sources.includes(terminalView.value))
+  const source = wirelessTab.value ? 'wireless' : terminalView.value
+  const sourceList = source === 'wireless' ? wirelessClients.value
+    : source === 'all' ? terminalDevices.value : terminalDevices.value.filter(item => item.sources.includes(source))
   const visible = sourceList.filter(item => {
     const online = item.online === true
-    if (terminalOnlineFilter.value === 'online' && !online) return false
-    if (terminalOnlineFilter.value === 'other' && online) return false
+    if (!wirelessTab.value && terminalOnlineFilter.value === 'online' && !online) return false
+    if (!wirelessTab.value && terminalOnlineFilter.value === 'other' && online) return false
     return !term || [item.displayName, item.kind, item.ip, item.ip6, item.mac, item.identity.brand?.n, item.wifi?.ssid, item.wifi?.ap]
       .some(value => String(value || '').toLowerCase().includes(term))
   })
@@ -719,11 +725,6 @@ const apEditIp = ref('')
 function configureAp(ip = '') {
   apEditIp.value = ip
   showApDialog()
-}
-function openClientWireless() {
-  networkOriginTab.value = 'clients'
-  openNetworkSection('wireless')
-  activeTab.value = 'network'
 }
 function openOverviewInterfaces() {
   if (!connected.value) return
@@ -1044,7 +1045,8 @@ const liveClient = computed(() => {
   return mac ? terminalDevices.value.find(entry => entry.mac === mac) : selectedClient.value
 })
 const selectedClientConnectionLabel = computed(() => formatTerminalConnectionLabel(liveClient.value))
-const apDetail = computed(() => liveClient.value?.wifi?.ap ? liveClient.value.wifi : null)
+const apDetail = computed(() => liveClient.value?.wifi)
+const sourceNames = {dhcp4:'DHCPv4', dhcp6:'DHCPv6', wireless:'Wi-Fi', neighbor:'邻居发现', oaf:'应用用户', AP:'AP'}
 function apPair(first, second, unit = '') {
   const fmt = n => n == null ? '—' : unit ? n + unit : formatBytes(n)
   return fmt(first) + ' / ' + fmt(second)
@@ -1883,6 +1885,10 @@ async function handleBack() {
     if (handled) return handled
   }
   if (settingsOpen.value) { closeSettingsPage(); return 'settings' }
+  if (activeTab.value === 'clients' && wirelessTab.value) {
+    selectClientTab(false)
+    return 'clients'
+  }
   if (activeTab.value === 'statistics') {
     activeTab.value = 'home'
     return 'page'
@@ -2016,6 +2022,8 @@ async function pollTelemetry() {
 }
 
 function resetSession() {
+  wirelessTab.value = false
+  clientSearch.value = ''
   const oldId = selectedDeviceId.value
   if (oldId && sessions.has(oldId)) {
     sessions.get(oldId).logout()
@@ -3482,22 +3490,21 @@ onUnmounted(() => {
 
           <template v-if="activeTab === 'clients'">
             <div class="terminal-screen" aria-label="终端设备">
-              <div class="v3-terminal-status" role="group" aria-label="终端在线状态筛选">
-                <button v-for="option in [
-                  { id: 'all', label: '全部', count: terminalDevices.length },
-                  { id: 'online', label: '在线', count: terminalDevices.filter(i => i.online).length },
-                  { id: 'other', label: '离线/未知', count: terminalDevices.filter(i => !i.online).length }
-                ]" :key="option.id" type="button"
-                  :class="{ 'is-selected': terminalOnlineFilter === option.id }"
-                  :aria-pressed="terminalOnlineFilter === option.id"
-                  @click="terminalOnlineFilter = option.id">{{ option.label }} {{ option.count }}</button>
+              <div class="client-tabs" role="group" aria-label="终端视图">
+                <button type="button" :aria-pressed="!wirelessTab" @click="selectClientTab(false)">
+                  <span>全部终端</span> {{ terminalDevices.length }}
+                </button>
+                <button type="button" aria-label="无线设备" :aria-pressed="wirelessTab" @click="selectClientTab(true)">
+                  <span>无线设备</span> {{ wirelessClients.length }}
+                  <v-icon v-if="apStatuses.some(ap => ap.error)" icon="mdi-alert-circle-outline" size="16" color="error" title="采集异常"/>
+                </button>
               </div>
               <div class="v3-client-search-row">
                 <v-text-field v-model="clientSearch" variant="solo-filled" density="compact" flat rounded="lg"
                   hide-details clearable prepend-inner-icon="mdi-magnify" placeholder="搜索设备名称、IP、MAC"
                   aria-label="搜索设备名称、IP、MAC" class="terminal-search">
                   <template #append-inner>
-                    <v-btn icon="mdi-filter-variant" size="small" variant="text"
+                    <v-btn v-if="!wirelessTab" icon="mdi-filter-variant" size="small" variant="text"
                       :color="terminalView !== 'all' ? 'primary' : undefined"
                       :aria-expanded="showTerminalSourceFilters" aria-controls="v3-terminal-sources"
                       aria-label="展开或收起终端来源筛选" @click.stop="showTerminalSourceFilters = !showTerminalSourceFilters"/>
@@ -3525,14 +3532,17 @@ onUnmounted(() => {
                   </template>
                 </v-text-field>
               </div>
-              <button type="button" class="ap-shortcut" aria-label="无线设备" @click="openClientWireless">
-                <v-icon icon="mdi-wifi" color="primary" size="19"/>
-                <strong>无线设备</strong>
-                <span v-if="apStatuses.some(ap => ap.error)" class="text-error">采集异常</span>
-                <span v-else>{{ apStatuses.length ? apStatuses.length + ' 台 AP · ' : '' }}{{ terminalDevices.filter(t => t.wifi).length }} 台终端</span>
-                <v-icon icon="mdi-chevron-right" size="18"/>
-              </button>
-              <div v-if="showTerminalSourceFilters" id="v3-terminal-sources"
+              <div v-if="!wirelessTab" class="v3-terminal-status" role="group" aria-label="终端在线状态筛选">
+                <button v-for="option in [
+                  { id: 'all', label: '全部', count: terminalDevices.length },
+                  { id: 'online', label: '在线', count: terminalDevices.filter(i => i.online).length },
+                  { id: 'other', label: '离线/未知', count: terminalDevices.filter(i => !i.online).length }
+                ]" :key="option.id" type="button"
+                  :class="{ 'is-selected': terminalOnlineFilter === option.id }"
+                  :aria-pressed="terminalOnlineFilter === option.id"
+                  @click="terminalOnlineFilter = option.id">{{ option.label }} {{ option.count }}</button>
+              </div>
+              <div v-if="!wirelessTab && showTerminalSourceFilters" id="v3-terminal-sources"
                 class="terminal-category-grid" role="group" aria-label="按终端来源筛选">
                 <button v-for="category in terminalCategories" :key="category.value" type="button"
                   class="v3-source-chip" :class="{ 'is-selected': terminalView === category.value }"
@@ -3543,11 +3553,14 @@ onUnmounted(() => {
                   <span>{{ category.label }}</span><small>{{ category.count }}</small>
                 </button>
               </div>
-              <div v-if="terminalView !== 'all' && !showTerminalSourceFilters" class="v3-active-source">
+              <div v-if="!wirelessTab && terminalView !== 'all' && !showTerminalSourceFilters" class="v3-active-source">
                 已筛选：{{ terminalCategories.find(category => category.value === terminalView)?.label || '终端来源' }}
                 <button type="button" aria-label="清除终端来源筛选" @click="terminalView = 'all'">清除</button>
               </div>
-              <div v-if="filteredClients.length" class="terminal-grid" role="list" aria-label="已发现终端列表">
+              <WirelessApList v-if="wirelessTab" :statuses="apStatuses" :terminals="filteredClients"
+                :show-address="showIp" :busy="apBusy" :searching="!!clientSearch?.trim()"
+                @configure="configureAp" @open="openTerminal"/>
+              <div v-else-if="filteredClients.length" class="terminal-grid" role="list" aria-label="已发现终端列表">
                 <TerminalDeviceCard v-for="item in filteredClients" :key="item.mac || item.ip || item.ip6"
                   :item="item" :show-address="showIp" @click="openTerminal(item)"/>
               </div>
@@ -3566,7 +3579,7 @@ onUnmounted(() => {
                 :text="terminalView === 'dhcp4' && !clientData.leasesAvailable
                   ? '无法读取 DHCP 租约，请检查 luci-rpc.getDHCPLeases 权限'
                   : '没有对应来源的记录；租约不等于在线状态'"/>
-              <p class="v3-client-evidence">终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在「无线设备」中添加 AP。</p>
+              <p v-if="!wirelessTab" class="v3-client-evidence">终端来自当前 DHCP、ARP/NDP 和无线关联记录。可在「无线设备」中添加 AP。</p>
             </div>
             <div class="v3-section-label v3-device-actions-heading">设备管理</div>
             <div class="v3-inline-links v3-device-actions" role="group" aria-label="终端管理工具">
@@ -3673,13 +3686,6 @@ onUnmounted(() => {
               <v-card v-if="networkHardware.wireless.length" rounded="xl" elevation="1" class="network-card mb-3">
                 <NetworkHardwareList :wired="[]" :wireless="networkHardware.wireless"/>
               </v-card>
-              <template v-if="terminalDevices.some(item => item.wifi && !item.wifi.ap)">
-                <div class="v3-section-label">主路由无线终端</div>
-                <div class="terminal-grid" role="list" aria-label="主路由无线终端">
-                  <TerminalDeviceCard v-for="item in terminalDevices.filter(t => t.wifi && !t.wifi.ap)"
-                    :key="item.mac" :item="item" :show-address="showIp" @click="openTerminal(item)"/>
-                </div>
-              </template>
             </template>
             </div>
             </template>
@@ -4020,7 +4026,7 @@ onUnmounted(() => {
     <WirelessApDialog v-if="apDialog" :initial-ip="apEditIp" :statuses="apStatuses" :busy="apBusy" :error="apError"
       :transport="apTransport" :update="updateAp" :install-keyscan="installKeyscan" :native="isNative" :origin="client?.baseUrl"
       @close="apDialog = false"/>
-    <v-dialog v-model="selectedClient" :fullscreen="smAndDown" max-width="480" :persistent="terminalSaving" class="v3-terminal-detail-dialog xxwrt-v3 mx-dialog-fullscreen mx-dialog-selected-client" :class="{ 'theme-is-dark': dark }">
+    <v-dialog v-model="selectedClient" scrollable max-width="480" :persistent="terminalSaving" class="v3-terminal-detail-dialog xxwrt-v3 mx-dialog-selected-client" :class="{ 'theme-is-dark': dark }">
       <v-card v-if="selectedClient" rounded="xl" class="v3-terminal-detail">
         <v-card-title class="v3-terminal-detail-title">
           <v-btn icon="mdi-arrow-left" size="small" variant="text" color="primary"
@@ -4031,31 +4037,23 @@ onUnmounted(() => {
         <v-card-text>
           <header class="v3-terminal-detail-hero">
             <div class="v3-terminal-detail-heading">
-              <h2>{{ selectedClient.displayName || selectedClient.name || '未知终端' }}</h2>
-              <v-chip v-if="liveClient?.online === true || liveClient?.onlineKnown === true"
-                size="small" variant="tonal" :color="liveClient?.online ? 'success' : 'error'">
-                {{ liveClient?.online ? '在线' : '离线' }}
-              </v-chip>
+              <span class="terminal-online-dot" :class="liveClient?.online ? 'is-online' : liveClient?.onlineKnown ? 'is-offline' : 'is-unknown'"
+                :title="liveClient?.online ? '在线' : liveClient?.onlineKnown ? '离线' : '未知'"/>
+              <h2>{{ liveClient?.displayName || selectedClient.displayName || selectedClient.name || '未知终端' }}</h2>
+              <span>{{ liveClient?.kind || selectedClient.kind }}</span>
             </div>
-            <p>IPv4　{{ selectedClient.ip || '--' }}</p>
-            <p>MAC　{{ selectedClient.mac || '--' }}</p>
+            <p>{{ liveClient?.ip || selectedClient.ip || liveClient?.ip6 || selectedClient.ip6 || '--' }} · {{ selectedClient.mac || '--' }}</p>
             <small>连接证据：{{ liveClient?.online
               ? (liveClient?.sources?.includes('wireless') ? 'Wi-Fi 关联' : '网络邻居或可达性')
               : liveClient?.onlineKnown ? '路由器检测为离线' : '尚无可靠的在线证据' }}</small>
           </header>
-          <h3 class="v3-terminal-detail-section">设备信息</h3>
-          <div class="v3-terminal-detail-info">
-            <div><span>设备类型</span><strong>{{ selectedClient.kind || '未知' }}</strong></div>
-            <div v-if="selectedClientConnectionLabel"><span>连接类型</span><strong>{{ selectedClientConnectionLabel }}</strong></div>
-            <div><span>数据来源</span><strong>{{ liveClient?.sources?.join(' / ') || '--' }}</strong></div>
-            <div><span>IPv6 地址</span><strong>{{ selectedClient.ip6 || '未读取' }}</strong></div>
-            <div><span>MAC 地址</span><strong>{{ selectedClient.mac || '--' }}</strong></div>
-          </div>
+          <TerminalTraffic v-if="liveClient" :item="liveClient" detail/>
           <template v-if="apDetail">
             <h3 class="v3-terminal-detail-section">无线接入</h3>
             <div class="v3-terminal-detail-info">
-              <div><span>接入 AP</span><strong>{{ apDetail.ap }} · {{ apDetail.device }}</strong></div>
+              <div><span>接入 AP</span><strong>{{ [apDetail.ap || '主路由', apDetail.device].filter(Boolean).join(' · ') }}</strong></div>
               <div v-if="apDetail.ssid"><span>SSID</span><strong>{{ apDetail.ssid }}</strong></div>
+              <div v-if="apDetail.band"><span>频段</span><strong>{{ apDetail.band }}</strong></div>
               <div v-if="apDetail.channel"><span>信道</span><strong>{{ apDetail.channel }}</strong></div>
               <div v-if="apDetail.signal != null"><span>信号 / 噪声</span><strong>{{ apPair(apDetail.signal, apDetail.noise, ' dBm') }}</strong></div>
               <div v-if="apDetail.snr != null"><span>信噪比</span><strong>{{ apDetail.snr }} dB</strong></div>
@@ -4065,6 +4063,13 @@ onUnmounted(() => {
               <div v-if="apDetail.counters?.rxRate != null || apDetail.counters?.txRate != null"><span>AP 实时收 / 发</span><strong>{{ apPair(apDetail.counters.rxRate, apDetail.counters.txRate) }} /s</strong></div>
             </div>
           </template>
+          <h3 class="v3-terminal-detail-section">设备信息</h3>
+          <div class="v3-terminal-detail-info">
+            <div v-if="!apDetail && selectedClientConnectionLabel"><span>连接类型</span><strong>{{ selectedClientConnectionLabel }}</strong></div>
+            <div><span>数据来源</span><strong>{{ liveClient?.sources?.map(source => sourceNames[source] || source).join(' / ') || '--' }}</strong></div>
+            <div><span>IPv6 地址</span><strong>{{ liveClient?.ip6 || selectedClient.ip6 || '未读取' }}</strong></div>
+            <div v-if="selectedClient.privateMac"><span>MAC 类型</span><strong>随机 MAC</strong></div>
+          </div>
           <h3 class="v3-terminal-detail-section">常用操作</h3>
           <div class="v3-terminal-detail-actions" role="group" aria-label="终端管理操作">
             <button type="button" :disabled="!terminalSettings || terminalSaving"
