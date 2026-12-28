@@ -27,7 +27,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
   const statuses = computed(() => profiles.value.map(({ip,lanOrigin}) => ({
     ip, trusted: Boolean(lanOrigin && lanOrigin === client.value?.baseUrl),
     count: snapshots.value[ip]?.rows?.length, error: snapshots.value[ip]?.error,
-    radios: snapshots.value[ip]?.radios || []
+    radios: snapshots.value[ip]?.radios || [], oldPlugin:snapshots.value[ip]?.oldPlugin
   })))
   const stations = computed(() => profiles.value.flatMap(p => snapshots.value[p.ip]?.rows || []))
   let epoch = 0
@@ -49,8 +49,8 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
     const token = epoch
     pending.add(ip)
     try {
-      const {stations:rows, radios} = await collectAp(client.value, profile)
-      if (token === epoch && profiles.value.includes(profile)) snapshots.value[ip] = {rows, radios}
+      const {stations:rows, radios, oldPlugin} = await collectAp(client.value, profile)
+      if (token === epoch && profiles.value.includes(profile)) snapshots.value[ip] = {rows, radios, oldPlugin}
     } catch (e) {
       if (token !== epoch || !profiles.value.includes(profile)) return
       const reason = message(e)
@@ -138,7 +138,7 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
         const result = await collectAp(client.value, profile, !previous)
         if (token !== epoch) return false
         next.push({...profile, pin:result.pin})
-        snapshot = {rows:result.stations, radios:result.radios}
+        snapshot = {rows:result.stations, radios:result.radios, oldPlugin:result.oldPlugin}
       }
       try { await write(id, next) }
       catch { throw new ApError('无法更新 AP 安全存储') }

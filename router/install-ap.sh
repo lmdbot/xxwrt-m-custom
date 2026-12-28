@@ -26,7 +26,7 @@ case "$1" in
 esac
 fail() { printf '{"error":"%s"}\n' "$1"; exit 0; }
 payload=$(cat)
-[ "$2" != info ] || { echo '{"version":1,"revision":2}'; exit 0; }
+[ "$2" != info ] || { echo '{"version":1,"revision":3}'; exit 0; }
 field() { printf '%s' "$payload" | jsonfilter -e "@.$1" 2>/dev/null; }
 owner=$(field ubus_rpc_session | sha256sum) || fail STORAGE
 valid_ip() {
@@ -110,13 +110,25 @@ collect() {
   printf '%s\n' "$pin" > .ssh/known_hosts || exit 1
   sample=$(cat <<'AP_READ'
 seen=" "
-for path in wl0 wl1 wl13 wl16 wl17 /sys/class/net/wl* /sys/class/net/ath* /sys/class/net/ra* /sys/class/net/phy*; do
+objects=$(ubus list 'hostapd.*' 2>/dev/null | grep -E '^hostapd\.[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')
+for path in wl0 wl1 wl5 wl13 wl16 wl17 $objects /sys/class/net/wl* /sys/class/net/ath* /sys/class/net/ra* /sys/class/net/phy*; do
   i=${path##*/}
-  case "$i" in wl5|*[!a-zA-Z0-9_.-]*) continue;; esac
+  i=${i#hostapd.}
+  case "$i" in ''|-*|*[!a-zA-Z0-9_.-]*) continue;; esac
   case "$seen" in *" $i "*) continue;; esac
   seen="$seen$i "
   info=$(iwinfo "$i" info 2>/dev/null) || info=""
-  printf '\n===IF:%s===\n%s\n===ASSOC===\n' "$i" "$info"
+  printf '\n===IF:%s===\n%s\n' "$i" "$info"
+  if clients=$(ubus -S call "hostapd.$i" get_clients 2>/dev/null) ||
+     clients=$(ubus call "hostapd.$i" get_clients 2>/dev/null); then
+    printf '===HOSTAPD===\n%s\n' "$clients"
+    case "$info" in
+      *'ESSID: "'*) ;;
+      *) printf '===STATUS===\n'
+         ubus call "hostapd.$i" get_status 2>/dev/null || : ;;
+    esac
+  fi
+  printf '\n===ASSOC===\n'
   iwinfo "$i" assoclist 2>/dev/null && printf '\n===OK===\n'
 done
 printf '\n===TRAFFIC===\n'

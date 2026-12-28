@@ -2095,6 +2095,11 @@ test('remote AP pairs via the main router, enriches live client details and drop
   const pin = ip + ' ssh-rsa ' + 'A'.repeat(48)
   const password = "mock-AP-'$123"
   const writes = [], packages = []
+  const clients = (first, count, prefix) => {
+    const rows = {[first]:{assoc:true}}
+    for (let i=1;i<count;i++) rows['02:CA:FE:00:0'+prefix+':0'+i]={assoc:true}
+    return '\n===HOSTAPD===\n'+JSON.stringify({clients:rows})+'\n===ASSOC===\n'
+  }
   let offline = false, installed = false
   await page.route('**/ubus', async route => {
     if (route.request().method() === 'OPTIONS') return handler(route)
@@ -2114,14 +2119,15 @@ test('remote AP pairs via the main router, enriches live client details and drop
         body:JSON.stringify({jsonrpc:'2.0',id:req.id,...(object === 'luci.xxwrt-ap' ? {error:{code:-32000}} : {result:[6]})})})
     }
     expect(object).toBe('luci.xxwrt-ap')
-    if (method === 'info') output = {version:1,revision:2}
+    if (method === 'info') output = {version:1,revision:3}
     if (method === 'start') {
       writes.push(args)
       output = {ticket:'f67c9c21-5dcd-480d-9c7d-87635a8a9f97'}
     }
     if (method === 'read') {
-      const result = !packages.length ? 'NOPIN\n' : offline ? 'CONNECT\n' : '[' + ip + ']:22\tssh-rsa   ' + 'A'.repeat(48) + ' test-key' + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
+      const result = !packages.length ? 'NOPIN\n' : offline ? 'CONNECT\n' : '[' + ip + ']:22\tssh-rsa   ' + 'A'.repeat(48) + ' test-key' + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)' + clients('AA:BB:CC:DD:EE:FF',4,0) +
         'AA:BB:CC:DD:EE:FF  192.168.100.66 0x1 -53 dBm -95 dBm 42 1201M 80 0 0 0 866M\n' +
+        '===OK===\n===IF:wl1===\nESSID: "Home24"\nChannel: 6 (2.437 GHz)' + clients('02:00:00:00:00:33',10,1) +
         '02:00:00:00:00:33  192.168.100.33 0x1 -62 dBm -98 dBm 36 144M 20 0 0 0 72M\n===OK===\n===TRAFFIC===\n{}'
       output = {size:Buffer.byteLength(result),hex:Buffer.from(result).toString('hex')}
     }
@@ -2168,9 +2174,11 @@ test('remote AP pairs via the main router, enriches live client details and drop
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const list = page.locator('.ap-list')
   await expect(list).toContainText(ip)
-  await expect(list).toContainText('接入终端 · 2')
+  await expect(list).toContainText('接入终端 · 14')
+  await expect(list.locator('.radio').filter({hasText:'Home5'})).toContainText('4 台')
+  await expect(list.locator('.radio').filter({hasText:'Home24'})).toContainText('10 台')
   await expect(list).toContainText('Home5')
-  await expect(list.locator('.station')).toHaveCount(2)
+  await expect(list.locator('.station')).toHaveCount(14)
   await list.locator('.station').first().click()
   await expect(page.getByRole('dialog')).toContainText('无线接入')
   await page.keyboard.press('Escape')
