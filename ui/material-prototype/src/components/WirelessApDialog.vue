@@ -2,21 +2,44 @@
 import { computed, ref, watch } from 'vue'
 import installer from '../../../../router/install-ap.sh?raw'
 
+const props = defineProps({
+  initialIp: String, statuses: Array, busy: Boolean, error: String, transport: String,
+  update: Function, installKeyscan: Function, native: Boolean, origin: String
+})
+const emit = defineEmits(['close'])
+
 const installCommand = "sh <<'XXWRT_INSTALL'\n" + installer.trimEnd() + '\nXXWRT_INSTALL\n'
+const toolCommand = `if command -v ssh-keyscan >/dev/null; then
+  echo 'ssh-keyscan 已安装'
+elif command -v opkg >/dev/null; then
+  opkg update && opkg install openssh-client-utils
+elif command -v apk >/dev/null; then
+  apk update && apk add openssh-client-utils
+else
+  echo '未找到 opkg 或 apk'
+fi`
 const copyState = ref('')
+const toolState = ref('')
+const needsKeyscan = computed(() => props.error?.includes('openssh-client-utils'))
+const command = computed(() => needsKeyscan.value ? toolCommand : installCommand)
+watch(command, () => { copyState.value = '' })
+async function installTool() {
+  if (props.busy || !needsKeyscan.value) return
+  if (toolState.value !== 'confirm') {
+    toolState.value = 'confirm'
+    return
+  }
+  toolState.value = 'installing'
+  toolState.value = await props.installKeyscan() ? 'ready' : 'failed'
+}
 async function copyInstaller() {
   try {
-    await navigator.clipboard.writeText(installCommand)
+    await navigator.clipboard.writeText(command.value)
     copyState.value = 'copied'
   } catch {
     copyState.value = 'manual'
   }
 }
-const props = defineProps({
-  initialIp: String, statuses: Array, busy: Boolean, error: String, transport: String,
-  update: Function, native: Boolean, origin: String
-})
-const emit = defineEmits(['close'])
 const ip = ref(props.initialIp || ''), password = ref(''), trustLan = ref(false), removing = ref('')
 const current = computed(() => props.statuses.find(item => item.ip === ip.value))
 const needsInstaller = computed(() => [props.error, current.value?.error].some(message => message?.includes('AP 采集插件')))
@@ -24,10 +47,12 @@ watch(ip, () => {
   password.value = ''
   trustLan.value = current.value?.trusted || false
   removing.value = ''
+  toolState.value = ''
   copyState.value = ''
 }, {immediate:true})
 async function submit(remove = false) {
   if (props.busy) return
+  toolState.value = ''
   const ok = await props.update({ip:remove ? removing.value : ip.value, password:password.value, trustLan:trustLan.value}, remove)
   if (ok) {
     password.value = ''
@@ -68,16 +93,31 @@ async function submit(remove = false) {
           </v-checkbox>
           <p class="text-caption my-2">首次配对会信任并记录 AP 主机密钥。请核对 IP。{{ native ? '密码保存在手机安全存储中。' : '网页预览仅在本次会话保留密码。' }}</p>
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-3">{{ error }}</v-alert>
-          <div v-if="needsInstaller" class="mb-3">
-            <p class="text-body-2">在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
-            <v-btn block variant="tonal" class="mt-2" type="button" @click="copyInstaller">
-              {{ copyState === 'copied' ? '已复制安装脚本' : '复制主路由安装脚本' }}
+          <v-alert v-if="toolState === 'ready'" type="success" variant="tonal" density="compact" class="mb-3">
+            工具已安装，请重新测试添加 AP。
+          </v-alert>
+          <div v-if="needsInstaller || needsKeyscan" class="mb-3">
+            <template v-if="needsKeyscan">
+              <p v-if="toolState === 'confirm'" class="text-body-2">
+                将在 {{ origin }} 刷新软件源并安装 openssh-client-utils 及依赖，可能更改默认 SSH 客户端。
+              </p>
+              <p v-if="toolState === 'failed'" class="text-body-2">
+                未确认安装成功，请检查主路由软件源和软件包管理权限，或复制命令在主路由执行。
+              </p>
+              <v-btn block variant="tonal" color="primary" type="button" :disabled="busy" :loading="toolState === 'installing'" @click="installTool">
+                {{ toolState === 'confirm' ? '确认安装' : '在主路由安装公钥工具' }}
+              </v-btn>
+              <v-btn v-if="toolState === 'confirm'" block variant="text" type="button" @click="toolState = ''">取消安装</v-btn>
+            </template>
+            <p v-else class="text-body-2">在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
+            <v-btn block variant="tonal" class="mt-2" type="button" :disabled="busy" @click="copyInstaller">
+              {{ copyState === 'copied' ? '已复制安装脚本' : needsKeyscan ? '复制工具安装命令' : '复制主路由安装脚本' }}
             </v-btn>
             <textarea v-if="copyState === 'manual'" readonly aria-label="主路由安装脚本" class="w-100 mt-2"
-              :value="installCommand" @focus="$event.target.select()"></textarea>
+              :value="command" @focus="$event.target.select()"></textarea>
           </div>
-          <v-btn block color="primary" type="submit" :loading="busy"
-            :disabled="!ip || (!current && !password) || transport === 'blocked' || (transport === 'lan' && !trustLan)">
+          <v-btn block color="primary" type="submit" :loading="busy && toolState !== 'installing'"
+            :disabled="busy || !ip || (!current && !password) || transport === 'blocked' || (transport === 'lan' && !trustLan)">
             {{ current ? '测试并更新' : '测试并添加' }}
           </v-btn>
         </form>

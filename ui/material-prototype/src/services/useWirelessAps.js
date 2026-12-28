@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch, onUnmounted } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { SecureStorage } from '@aparajita/capacitor-secure-storage'
+import { runPackageAction } from './softwarePackages.js'
 import { ApError, collectAp, relayTransport } from './apRelay.js'
 
 const key = id => 'xxwrt_ap_ssh_v1_' + id
@@ -98,6 +99,30 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
     if (!storageFailed) error.value = ''
     dialog.value = true
   }
+  // Invoked only by the explicit package confirmation in the AP dialog.
+  // Keep package operations separate from pairing and its credentials.
+  async function installKeyscan() {
+    const api = client.value, token = epoch
+    if (!dialog.value || busy.value || !api?.session || transport.value === 'blocked' ||
+        !error.value.includes('openssh-client-utils')) return false
+    const origin = api.baseUrl, session = api.session
+    const active = () => token === epoch && api === client.value && api.session === session &&
+      api.baseUrl === origin && connected.value && dialog.value
+    if (!active()) return false
+    busy.value = true
+    try {
+      await runPackageAction(api, 'update')
+      if (!active()) return false
+      await runPackageAction(api, 'install', ['openssh-client-utils'])
+      if (!active()) return false
+      error.value = ''
+      return true
+    } catch {
+      return false
+    } finally {
+      if (token === epoch) busy.value = false
+    }
+  }
   async function update({ip, password, trustLan}, remove = false) {
     if (storageFailed || busy.value || !client.value?.session || !routerId.value) return false
     const token = epoch, id = routerId.value
@@ -129,5 +154,5 @@ export function useWirelessAps(routerId, client, connected, viewMode) {
       if (token === epoch) busy.value = false
     }
   }
-  return {dialog, openDialog, busy, error, transport, statuses, stations, refresh, update}
+  return {dialog, openDialog, busy, error, transport, statuses, stations, refresh, update, installKeyscan}
 }

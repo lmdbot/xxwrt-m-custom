@@ -14,8 +14,8 @@
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 应用版本 | **3.0.58** |
-| Android `versionCode` | `3000058` |
+| 应用版本 | **3.0.59** |
+| Android `versionCode` | `3000059` |
 | 应用名称 | `XX-WRT管理器` |
 | Android 包名 | `com.lmdbot.xxwrt.materialpreview` |
 | 技术栈 | Vue 3 · Vite 7 · Vuetify 3 · Capacitor 8 · 原生 SVG |
@@ -32,7 +32,7 @@
 
 插件只注册 `luci.xxwrt-ap` 的 info、start、read 三个方法，可通过 `ubus call luci.xxwrt-ap info '{}'` 验证版本。默认使用拥有写权限的管理员账号，受限账号仅需管理员授予 `xxwrt-ap` 权限组的写权限。无需授予通用 shell 或文件写权限。卸载可执行 `sh install-ap.sh uninstall`，也会重启 rpcd。固件升级后如果插件丢失，请重新安装。
 
-主路由插件新版保留接口版本 `version: 1`，增加 `revision: 2`。首次配对时，主路由先在独立目录中获取 AP 主机密钥，再以严格校验方式使用密码连接。若客户端没有写入密钥且主路由已安装 `ssh-keyscan`，可用它获取该 AP 的公钥。后续只信任已保存的密钥。若提示更新插件，在主路由重新运行安装脚本并重新登录即可。
+主路由插件新版保留接口版本 `version: 1`，增加 `revision: 2`。首次配对时，主路由先在独立目录中获取 AP 主机密钥，再以严格校验方式使用密码连接。若客户端没有写入密钥，可用主路由的 `ssh-keyscan` 获取该 AP 的公钥。OpenWrt 通过 `openssh-client-utils` 提供此命令。可在无线 AP 对话框确认安装，或在主路由执行 `opkg update && opkg install openssh-client-utils`（使用 apk 的系统执行 `apk update && apk add openssh-client-utils`）。已有 revision 2 插件无需重装。后续只信任已保存的密钥。若提示更新插件，在主路由重新运行安装脚本并重新登录即可。
 
 手机复用当前 QWRT 会话，由主路由从 LAN 发起 SSH。外出时登录主路由的有效 HTTPS 入口即可，无需公开 AP 端口。不要跳过证书校验。仅在可信内网才可明确允许指定私网 IPv4 入口使用明文 HTTP，优先使用 HTTPS。AP 密码会经过主路由，务必仅配置受信任的主路由及其备用入口。
 

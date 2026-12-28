@@ -2094,12 +2094,18 @@ test('remote AP pairs via the main router, enriches live client details and drop
   const ip = '192.168.100.2'
   const pin = ip + ' ssh-rsa ' + 'A'.repeat(48)
   const password = "mock-AP-'$123"
-  const writes = []
+  const writes = [], packages = []
   let offline = false, installed = false
   await page.route('**/ubus', async route => {
     if (route.request().method() === 'OPTIONS') return handler(route)
     const req = route.request().postDataJSON()
     const [,object,method,args] = req.params || []
+    if (object === 'file' && args?.command === '/usr/libexec/package-manager-call') {
+      expect(JSON.stringify(req)).not.toContain(password)
+      packages.push(args.params)
+      return route.fulfill({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},
+        body:JSON.stringify({jsonrpc:'2.0',id:req.id,result:[0,{code:0,stdout:'{"code":0}'}]})})
+    }
     if (object !== 'luci.xxwrt-ap' && !(object === 'file' && args?.params?.[2] === 'ap')) return handler(route)
     expect(route.request().url()).toBe(origin + '/ubus')
     let output = {}
@@ -2108,13 +2114,13 @@ test('remote AP pairs via the main router, enriches live client details and drop
         body:JSON.stringify({jsonrpc:'2.0',id:req.id,...(object === 'luci.xxwrt-ap' ? {error:{code:-32000}} : {result:[6]})})})
     }
     expect(object).toBe('luci.xxwrt-ap')
-    if (method === 'info') output = {version:1}
+    if (method === 'info') output = {version:1,revision:2}
     if (method === 'start') {
       writes.push(args)
       output = {ticket:'f67c9c21-5dcd-480d-9c7d-87635a8a9f97'}
     }
     if (method === 'read') {
-      const result = offline ? 'CONNECT\n' : '[' + ip + ']:22\tssh-rsa   ' + 'A'.repeat(48) + ' test-key' + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
+      const result = !packages.length ? 'NOPIN\n' : offline ? 'CONNECT\n' : '[' + ip + ']:22\tssh-rsa   ' + 'A'.repeat(48) + ' test-key' + '\n===IF:wl0===\nESSID: "Home5"\nChannel: 36 (5.18 GHz)\n===ASSOC===\n' +
         'AA:BB:CC:DD:EE:FF  192.168.100.66 0x1 -53 dBm -95 dBm 42 1201M 80 0 0 0 866M\n' +
         '02:00:00:00:00:33  192.168.100.33 0x1 -62 dBm -98 dBm 36 144M 20 0 0 0 72M\n===OK===\n===TRAFFIC===\n{}'
       output = {size:Buffer.byteLength(result),hex:Buffer.from(result).toString('hex')}
@@ -2143,6 +2149,21 @@ test('remote AP pairs via the main router, enriches live client details and drop
   expect(script).toContain('luci.xxwrt-ap')
   expect(script).not.toContain(password)
   installed = true
+  await page.getByRole('button',{name:'测试并添加'}).click()
+  await expect(page.getByRole('dialog')).toContainText('openssh-client-utils')
+  await page.getByRole('button',{name:'复制工具安装命令'}).click()
+  const cmd = await page.evaluate(()=>navigator.clipboard.readText())
+  expect(cmd).toContain('opkg install openssh-client-utils')
+  expect(cmd).toContain('apk add openssh-client-utils')
+  expect(cmd).not.toContain(password)
+  await page.getByRole('button',{name:'在主路由安装公钥工具'}).click()
+  await page.getByRole('button',{name:'取消安装'}).click()
+  expect(packages).toEqual([])
+  await page.getByRole('button',{name:'在主路由安装公钥工具'}).click()
+  await page.getByRole('button',{name:'确认安装',exact:true}).click()
+  await expect(page.getByRole('dialog')).toContainText('工具已安装')
+  expect(packages).toEqual([['update'],['install','openssh-client-utils']])
+  expect(writes).toHaveLength(1)
   await page.getByRole('button',{name:'测试并添加'}).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const list = page.locator('.ap-list')
