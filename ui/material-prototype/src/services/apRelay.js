@@ -18,13 +18,25 @@ export function relayTransport(api) {
 // Probe common Xiaomi VAPs as well as interfaces exposed by other drivers.
 const SAMPLE = `
 seen=" "
-for path in wl0 wl1 wl13 wl16 wl17 /sys/class/net/wl* /sys/class/net/ath* /sys/class/net/ra* /sys/class/net/phy*; do
+objects=$(ubus list 'hostapd.*' 2>/dev/null | grep -E '^hostapd\\.[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')
+for path in wl0 wl1 wl5 wl13 wl16 wl17 $objects /sys/class/net/wl* /sys/class/net/ath* /sys/class/net/ra* /sys/class/net/phy*; do
   i=\${path##*/}
-  case "$i" in wl5|*[!a-zA-Z0-9_.-]*) continue;; esac
+  i=\${i#hostapd.}
+  case "$i" in ''|-*|*[!a-zA-Z0-9_.-]*) continue;; esac
   case "$seen" in *" $i "*) continue;; esac
   seen="$seen$i "
   info=$(iwinfo "$i" info 2>/dev/null) || info=""
-  printf '\\n===IF:%s===\\n%s\\n===ASSOC===\\n' "$i" "$info"
+  printf '\\n===IF:%s===\\n%s\\n' "$i" "$info"
+  if clients=$(ubus -S call "hostapd.$i" get_clients 2>/dev/null) ||
+     clients=$(ubus call "hostapd.$i" get_clients 2>/dev/null); then
+    printf '===HOSTAPD===\\n%s\\n' "$clients"
+    case "$info" in
+      *'ESSID: "'*) ;;
+      *) printf '===STATUS===\\n'
+         ubus call "hostapd.$i" get_status 2>/dev/null || : ;;
+    esac
+  fi
+  printf '\\n===ASSOC===\\n'
   iwinfo "$i" assoclist 2>/dev/null && printf '\\n===OK===\\n'
 done
 printf '\\n===TRAFFIC===\\n'
@@ -221,7 +233,8 @@ export async function collectAp(api, config, pairing = false) {
   if (info && info.version !== 1) failed('请更新主路由 AP 采集插件')
   const output = info ? await collectWithPlugin(rpc, {ip, password, pin}) :
     await collectWithFile(rpc, {ip, password, pin})
-  return parseOutput(output, ip, pin, info?.revision || 1)
+  const result = await parseOutput(output, ip, pin, info?.revision || 1)
+  return {...result, oldPlugin:!!info && (info.revision || 1) < 3}
 }
 
 async function collectWithFile(rpc, {ip, password, pin}) {
@@ -291,6 +304,6 @@ async function parseOutput(output, ip, pin, revision) {
     return {pin:actual, ...parseApSnapshot(raw, ip)}
   } catch (e) {
     if (e instanceof ApError) throw e
-    failed('SSH 已连接，未读到可用的 trafficd 或 iwinfo 数据，请检查 AP 固件')
+    failed('SSH 已连接，未读到可用的 hostapd、iwinfo 或 trafficd 数据，请检查 AP 固件')
   }
 }

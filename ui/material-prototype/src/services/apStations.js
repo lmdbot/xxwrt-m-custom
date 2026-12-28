@@ -1,4 +1,4 @@
-// Xiaomi trafficd + iwinfo, based on the observations in
+// Xiaomi hostapd + trafficd + iwinfo, based on the observations in
 // https://github.com/imetn/homelab-os/blob/2f95cbc/agent/collect_wireless.go
 const macPattern = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i
 const usableMac = mac => macPattern.test(mac) && mac !== '00:00:00:00:00:00' && !(parseInt(mac, 16) & 1)
@@ -8,13 +8,13 @@ const validIp = value => typeof value === 'string' && /^(?:\d{1,3}\.){3}\d{1,3}$
 const clean = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 128) : ''
 const positive = value => Number.isFinite(+value) && +value > 0 ? +value : null
 
-function radioInfo(device, info) {
-  const ssid = clean(info.match(/ESSID:\s*"(.*)"/)?.[1])
-  const channel = positive(info.match(/Channel:\s*(\d+)/)?.[1])
-  const freq = Number(info.match(/\(([\d.]+)\s*GHz/i)?.[1])
+function radioInfo(device, info, hosts, status) {
+  const ssid = clean(status?.ssid) || clean(hosts?.ssid) || clean(info.match(/ESSID:\s*"(.*)"/)?.[1])
+  const channel = positive(status?.channel) || positive(hosts?.channel) || positive(info.match(/Channel:\s*(\d+)/)?.[1])
+  const freq = (positive(hosts?.freq) || positive(status?.freq)) / 1000 || Number(info.match(/\(([\d.]+)\s*GHz/i)?.[1])
   const band = freq >= 5.925 ? '6G' : freq >= 4.9 ? '5G' : freq >= 2.4 ? '2.4G' :
     channel ? (channel > 14 ? '5G' : '2.4G') : device === 'wl0' ? '5G' : device === 'wl1' ? '2.4G' : ''
-  const bssid = info.match(/Access Point:\s*([0-9a-f:]{17})/i)?.[1]?.toUpperCase() || ''
+  const bssid = clean(status?.bssid).toUpperCase() || info.match(/Access Point:\s*([0-9a-f:]{17})/i)?.[1]?.toUpperCase() || ''
   return {device, ssid, channel, band, bssid}
 }
 
@@ -34,30 +34,95 @@ function links(block) {
   }
 }
 
+function jsonObject(text) {
+  if (!text) return null
+  try {
+    const value = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch { return null }
+}
+
+// A successful empty table is authoritative. Malformed or unavailable data
+// should only affect the interface that returned it.
+function clientTable(clients) {
+  if (!clients || typeof clients !== 'object') return null
+  const entries = Array.isArray(clients)
+    ? clients.map(row => typeof row === 'string' ? [row, {}] : [row?.mac || row?.addr, row])
+    : Object.entries(clients)
+  const table = new Map()
+  let recognized = false
+  for (const [key, row] of entries) {
+    const mac = clean(key).toUpperCase()
+    if (!macPattern.test(mac) || !row || typeof row !== 'object' || Array.isArray(row)) continue
+    recognized = true
+    if (!usableMac(mac) || /^(0|false)$/i.test(String(row.assoc))) continue
+    table.set(mac, row)
+  }
+  return recognized || !entries.length ? table : null
+}
+
+function hostapdLinks(row, detail) {
+  // ubus may serialize a signed dBm value as uint32. Rates are in kbit/s.
+  const raw = Number(row.signal ?? row.rssi)
+  const dbm = raw > 0x7fffffff ? raw - 0x100000000 : raw
+  const signal = detail?.signal ?? (dbm >= -127 && dbm < 0 ? dbm : null)
+  const noise = detail?.noise ?? null
+  const mbps = value => positive(value) ? Number(value) / 1000 : null
+  return {
+    signal, noise, snr:detail?.snr ?? (signal != null && noise != null ? signal - noise : null),
+    rxMbps:detail?.rxMbps ?? mbps(row.rate?.rx),
+    txMbps:detail?.txMbps ?? mbps(row.rate?.tx)
+  }
+}
+
+function preferStation(row, old) {
+  const rank = item => item.hostapd ? 2 : item.associated ? 1 : 0
+  return !old || rank(row) > rank(old) ||
+    (rank(row) === rank(old) && (row.signal ?? -Infinity) > (old.signal ?? -Infinity))
+}
+
 export function parseApSnapshot(output, ap) {
   const [wireless, payload] = output.replace(/\r/g, '').split(/^===TRAFFIC===$/m)
   const radios = new Map(), records = new Map(), excluded = new Set(['wl5'])
+  const authoritative = new Set()
   let readable = false
   for (const part of wireless.split(/^===IF:/m).slice(1)) {
     const [header, data] = part.split(/^===ASSOC===$/m)
-    const device = header.split('===')[0].trim()
-    if (!data || !/^[\w.-]{1,24}$/.test(device)) continue
-    if (/Mode:\s*(?:Client|Managed|Station|Mesh)/i.test(header)) excluded.add(device)
-    if (excluded.has(device)) continue
-    const radio = radioInfo(device, header)
-    if (radio.ssid || radio.channel || radio.bssid) radios.set(device, radio)
+    const [info, hostSection] = header.split(/^===HOSTAPD===$/m)
+    const device = info.split('===')[0].trim()
+    if (data == null || !/^[\w.-]{1,24}$/.test(device)) continue
+    const [clientsJson, statusJson] = (hostSection || '').split(/^===STATUS===$/m)
+    const hosts = jsonObject(clientsJson)
+    const clients = clientTable(hosts?.clients)
+    // Ignore station/backhaul peers. A live hostapd object can also serve
+    // downstream clients on wl5, which used to be skipped unconditionally.
+    if (/Mode:\s*(?:Client|Managed|Station|Mesh)/i.test(info)) excluded.add(device)
+    if (!clients && excluded.has(device)) continue
+    const radio = radioInfo(device, info, hosts, jsonObject(statusJson))
+    if (clients || radio.ssid || radio.channel || radio.bssid) radios.set(device, radio)
     if (/^===OK===$/m.test(data)) readable = true
+    const details = new Map()
     for (const block of data.trim().split(/\n(?=[\t ]*(?:[\da-f]{2}:){5}[\da-f]{2}\s)/i)) {
       const [raw, address] = block.trim().split(/\s+/, 2)
       const mac = raw.toUpperCase()
       if (!usableMac(mac) || !/dBm|\b[RT]X:/.test(block)) continue
       readable = true
-      records.set(mac, {mac, ap, ...radio, ...links(block), associated: true, ip: validIp(address) ? address : ''})
+      details.set(mac, {...links(block), ip:validIp(address) ? address : ''})
+    }
+    if (clients) {
+      readable = true
+      authoritative.add(device)
+    }
+    for (const [mac, row] of clients || details) {
+      const detail = details.get(mac)
+      const metrics = clients ? hostapdLinks(row, detail) : detail
+      const station = {mac, ap, ...radio, ...metrics, associated:true, hostapd:!!clients,
+        ip:detail?.ip || (validIp(row.ip) ? row.ip : '')}
+      if (preferStation(station, records.get(mac))) records.set(mac, station)
     }
   }
-  let traffic
-  try { traffic = JSON.parse(payload) } catch { /* association-only firmware */ }
-  if (traffic && typeof traffic === 'object' && !Array.isArray(traffic)) {
+  const traffic = jsonObject(payload)
+  if (traffic) {
     readable = true
     for (const [key, row] of Object.entries(traffic)) {
       const mac = key.trim().toUpperCase()
@@ -66,7 +131,7 @@ export function parseApSnapshot(output, ap) {
       const station = records.get(mac)
       const radio = radios.get(device)
       // Never revive historical entries, bridge peers or Xiaomi mesh backhaul.
-      if (!station && (Number(row.assoc) !== 1 || excluded.has(device) ||
+      if (!station && (Number(row.assoc) !== 1 || authoritative.has(device) || excluded.has(device) ||
           (!radio && !wifiName.test(device)))) continue
       const ips = Array.isArray(row.ip_list) ? row.ip_list.filter(x => validIp(x?.ip)) : []
       const item = station || {mac, ap, ...(radio || radioInfo(device, '')), associated: false}
@@ -84,7 +149,7 @@ export function parseApSnapshot(output, ap) {
       records.set(mac, item)
     }
   }
-  if (!readable) throw new Error('AP 未返回可用的 trafficd 或 iwinfo 数据')
+  if (!readable) throw new Error('AP 未返回可用的 hostapd、iwinfo 或 trafficd 数据')
   const stations = [...records.values()]
   for (const station of stations) {
     if (station.device && !radios.has(station.device)) radios.set(station.device, radioInfo(station.device, ''))
@@ -100,8 +165,7 @@ export function mergeApStations(byMac, stations, hints = {}) {
   const best = new Map()
   for (const row of stations) {
     const old = best.get(row.mac)
-    if (!old || Number(row.associated) > Number(old.associated) ||
-        (row.associated === old.associated && (row.signal ?? -Infinity) > (old.signal ?? -Infinity))) best.set(row.mac, row)
+    if (preferStation(row, old)) best.set(row.mac, row)
   }
   for (const [mac, wifi] of best) {
     const hint = hints[mac] || hints[mac.toLowerCase()] || {}

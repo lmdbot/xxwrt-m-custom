@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { gzipSync } from 'node:zlib'
@@ -222,4 +224,81 @@ test('revision 2 missing key offers the OpenWrt package without re-sending crede
   await assert.rejects(collectAp(api,{ip,password},true),e=>
     /ssh-keyscan.*openssh-client-utils/.test(e.message) && !e.message.includes(password))
   assert.deepEqual(api.calls.map(c=>c.data.method),['info','start','read'])
+})
+
+test('both SSH paths collect all 4 + 10 hostapd clients with only two iwinfo rows',async()=>{
+  const installer=readFileSync(new URL('../../../router/install-ap.sh',import.meta.url),'utf8')
+  const sampleScript=installer.split("<<'AP_READ'\n")[1].split('\nAP_READ\n')[0]
+  const api=router()
+  await collectAp(api,{ip,password,pin})
+  const start=api.calls.find(c=>c.data.args.params?.[1].includes('dbclient -T'))
+  assert.equal(start.data.args.params[5].trim(),sampleScript)
+  const makeClients=(id,n)=>Object.fromEntries(Array.from({length:n},(_,index)=>[
+    '02:aa:00:00:0'+id+':'+String(index).padStart(2,'0'),
+    {assoc:true,signal:4294967233,rate:{rx:72100,tx:144400}}
+  ]))
+  const fixture=`
+    iwinfo() {
+      case "$1 $2" in
+        "wl0 info") echo 'ESSID: "Home5"' ;;
+        "wl0 assoclist") echo '02:aa:00:00:00:00 -41 dBm / -95 dBm' ;;
+        "wl1 assoclist") echo '02:aa:00:00:01:00 -59 dBm / -95 dBm' ;;
+        *) return 1 ;;
+      esac
+    }
+    ubus() {
+      case "$*" in
+        "list hostapd.*") echo hostapd.wl0; echo hostapd.guest0 ;;
+        "-S call hostapd.wl0 get_clients") echo '${JSON.stringify({freq:5180,clients:makeClients(0,4)})}' ;;
+        "call hostapd.wl1 get_clients") echo '${JSON.stringify({freq:2437,clients:makeClients(1,10)},null,2)}' ;;
+        "call hostapd.wl1 get_status") echo '{"ssid":"家庭","channel":6}' ;;
+        "-S call hostapd.wl5 get_clients"|"-S call hostapd.wl13 get_clients"|"-S call hostapd.guest0 get_clients") echo '{"clients":{}}' ;;
+        "-S call trafficd hw") echo '{"02:AA:00:00:01:02":{"ifname":"wl1","hostname":"pad","assoc":1,"ip_list":[{"ip":"192.168.100.31","tx_bytes":9}]}}' ;;
+        *) return 1 ;;
+      esac
+    }
+  `
+  const raw=execFileSync('/bin/sh',['-c',fixture+sampleScript],{encoding:'utf8'})
+  assert.equal(raw.match(/===IF:wl0===/g).length,1)
+  const {stations,radios}=parseApSnapshot(raw,ip)
+  assert.equal(stations.length,14)
+  assert.equal(stations.filter(x=>x.device==='wl0').length,4)
+  assert.equal(stations.filter(x=>x.device==='wl1').length,10)
+  assert.equal(stations.find(x=>x.mac==='02:AA:00:00:00:00').signal,-41)
+  const pad=stations.find(x=>x.name==='pad')
+  assert.deepEqual([pad.ip,pad.ssid,pad.band,pad.channel,pad.signal,pad.rxMbps,pad.txMbps,pad.counters.tx],
+    ['192.168.100.31','家庭','2.4G',6,-63,72.1,144.4,9])
+  assert.deepEqual(radios.map(r=>r.device),['wl0','wl1','wl5','wl13','guest0'])
+  const map=new Map()
+  mergeApStations(map,stations)
+  assert.equal(map.size,14)
+  assert.ok([...map.values()].every(x=>x.apOnline))
+})
+
+test('an empty hostapd table suppresses stale iwinfo and trafficd per interface only',()=>{
+  const dump=(device,reply,addr)=>'===IF:'+device+'===\n===HOSTAPD===\n'+reply+
+    '\n===ASSOC===\n'+addr+' -40 dBm / -90 dBm\n===OK===\n'
+  const stale='02:00:00:00:00:AB'
+  const traffic=JSON.stringify({[stale]:{assoc:1,ifname:'wl0'}})
+  const input=dump('wl0','{"clients":{}}',mac)+dump('wl1','bad json','02:00:00:00:00:01')+
+    dump('wl13','{"clients":{"02:00:00:00:00:02":{"assoc":false}}}','02:00:00:00:00:03')+
+    '===TRAFFIC===\n'+traffic
+  const result=parseApSnapshot(input,ip)
+  assert.deepEqual(result.stations.map(x=>x.device),['wl1'])
+  assert.equal(result.radios.length,3)
+  assert.deepEqual(parseApStations(dump('wl0','{"clients":[]}',mac),ip),[])
+})
+
+test('a hostapd-only client beats a stronger stale association across interfaces and APs',()=>{
+  const host='===IF:wl1===\n===HOSTAPD===\n'+JSON.stringify({clients:{[mac.toLowerCase()]:{}}})+'\n===ASSOC===\n'
+  const stale='===IF:wl0===\n===ASSOC===\n'+mac+' -10 dBm / -95 dBm\n'
+  for (const raw of [host+stale,stale+host]) {
+    const rows=parseApStations(raw,ip)
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].device,'wl1')
+    assert.equal(rows[0].signal,null)
+    const map=new Map()
+    mergeApStations(map,[...parseApStations(stale,'192.168.100.3'),...rows])
+    assert.equal(map.get(mac).wifi.ap,ip)
+  }
 })

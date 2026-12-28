@@ -42,7 +42,7 @@ async function copyInstaller() {
 }
 const ip = ref(props.initialIp || ''), password = ref(''), trustLan = ref(false), removing = ref('')
 const current = computed(() => props.statuses.find(item => item.ip === ip.value))
-const needsInstaller = computed(() => [props.error, current.value?.error].some(message => message?.includes('AP 采集插件')))
+const needsInstaller = computed(() => current.value?.oldPlugin || [props.error, current.value?.error].some(message => message?.includes('AP 采集插件')))
 watch(ip, () => {
   password.value = ''
   trustLan.value = current.value?.trusted || false
@@ -109,7 +109,7 @@ async function submit(remove = false) {
               </v-btn>
               <v-btn v-if="toolState === 'confirm'" block variant="text" type="button" @click="toolState = ''">取消安装</v-btn>
             </template>
-            <p v-else class="text-body-2">在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
+            <p v-else class="text-body-2"><span v-if="current?.oldPlugin">更新插件可读取 hostapd 接入名单。</span>在主路由的 root 终端粘贴并执行一次。脚本会重启 rpcd，请随后重新登录。无需在小米 AP 上安装。</p>
             <v-btn block variant="tonal" class="mt-2" type="button" :disabled="busy" @click="copyInstaller">
               {{ copyState === 'copied' ? '已复制安装脚本' : needsKeyscan ? '复制工具安装命令' : '复制主路由安装脚本' }}
             </v-btn>

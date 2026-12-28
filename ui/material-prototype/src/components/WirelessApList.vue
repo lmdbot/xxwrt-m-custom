@@ -32,9 +32,11 @@ const groups = computed(() => props.statuses.map(ap => ({
           @click="$emit('configure',ap.ip)">管理</v-btn>
       </header>
       <p v-if="ap.error" class="text-error">{{ ap.error }}</p>
+      <p v-if="ap.oldPlugin" class="hint">旧插件可能漏报终端，请点「管理」复制新版安装脚本。</p>
       <div v-for="radio in ap.radios" :key="radio.device" class="radio">
         <span>{{ radio.ssid || radio.device }}</span>
         <small>{{ [radio.band, radio.channel ? '信道 ' + radio.channel : ''].filter(Boolean).join(' · ') }}</small>
+        <small>{{ ap.clients.filter(item => item.wifi.device === radio.device).length }} 台</small>
       </div>
       <p v-if="!ap.error && ap.count != null && !ap.clients.length" class="hint">暂无接入终端</p>
       <button v-for="item in ap.clients" :key="item.mac" type="button" class="station"
