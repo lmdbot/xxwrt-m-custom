@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, parseNeighborTables, neighborEvidence, discoverLanNeighbors, formatTerminalConnectionLabel } from '../src/services/terminalPresence.js'
+import { readWirelessStations } from '../src/services/telemetry.js'
+import { canInferWired, terminalConnectionType, reconcileTerminalClientData, terminalDiscoveryEntries, resolveTerminalRosterPresence, parseNeighborTables, neighborEvidence, discoverLanNeighbors, formatTerminalConnectionLabel } from '../src/services/terminalPresence.js'
 
 test('refresh replaces prior QWRT data, including failed reads', () => {
   const first = {data:[{mac:'AA:BB:CC:DD:EE:FF'}], neighbors:[]}
@@ -72,4 +73,42 @@ test('neighbor evidence does not mark a previous lease online after IP reassignm
   assert.equal(neighborEvidence(table, testMac, '192.168.100.88').status, 'unknown')
   assert.equal(neighborEvidence(table, '02:00:00:00:00:01', '192.168.100.88').status, 'online')
   assert.equal(parseNeighborTables([{code: 1, stdout: ''}]).available, false)
+})
+
+test('wired is inferred only for an identifiable, online client without a wireless match', () => {
+  const client = {mac:testMac, online:true}
+  assert.equal(terminalConnectionType(client, true), 'wired')
+  assert.equal(formatTerminalConnectionLabel({connectionType:'wired'}), '有线')
+  assert.equal(terminalConnectionType(client, false), '')
+  for (const online of [false, undefined]) assert.equal(terminalConnectionType({...client, online}, true), '')
+  for (const mac of ['', '--', '00:00:00:00:00:00', 'FF:FF:FF:FF:FF:FF']) {
+    assert.equal(terminalConnectionType({...client, mac}, true), '')
+  }
+  for (const wifi of [{device:'wlan0'}, {ap:'192.168.100.139'}]) {
+    assert.equal(terminalConnectionType({...client, wifi}, true), 'wireless')
+    assert.equal(terminalConnectionType({...client, wifi}, false), 'wireless')
+  }
+})
+
+test('an x86 gateway can rely on external APs, but a missing or failed roster is not an empty one', () => {
+  const external = [{count:14}, {count:0}]
+  assert.equal(canInferWired(external, {}, false), true)
+  assert.equal(canInferWired([], {}, false), false)
+  assert.equal(canInferWired(external, {}, true), false)
+  assert.equal(canInferWired([], {hasApList:true}, true), true)
+  for (const ap of [{}, {count:0,error:'SSH'}, {count:2,oldPlugin:true}]) {
+    assert.equal(canInferWired([...external,ap], {hasApList:true}, true), false)
+  }
+})
+
+test('a partial iwinfo query preserves confirmed stations but disables negative inference', async () => {
+  const read = second => readWirelessStations({call:async (_,method,params) => {
+    if (method === 'devices') return {devices:['wl0','wl1']}
+    if (method === 'info') return {mode:'Master'}
+    return params.device === 'wl0' ? {results:[{mac:testMac}]} : second
+  }})
+  const partial = await read(null)
+  assert.equal(partial.stations[0].mac, testMac)
+  assert.equal(canInferWired([{count:14}], partial, true), false)
+  assert.equal(canInferWired([{count:14}], await read({results:[]}), true), true)
 })

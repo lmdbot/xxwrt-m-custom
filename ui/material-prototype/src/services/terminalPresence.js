@@ -12,9 +12,22 @@ export function terminalDiscoveryEntries({dhcp4 = [], dhcp6 = [], wireless = [],
   ]
 }
 
+// A missing association only supports an inference when at least one AP
+// returned a roster. An x86 gateway without a radio need not provide iwinfo.
+export function canInferWired(aps, local, hasLocalRadio) {
+  if (local.incomplete || (hasLocalRadio && !local.hasApList)) return false
+  if (!aps.length && !local.hasApList) return false
+  return aps.every(ap => !ap.error && !ap.oldPlugin && Number.isInteger(ap.count) && ap.count >= 0)
+}
+
+export function terminalConnectionType({ wifi, online, mac }, inferWired) {
+  if (wifi) return 'wireless'
+  return inferWired && online === true && usableTerminalMac(mac) ? 'wired' : ''
+}
+
 export function formatTerminalConnectionLabel(item) {
   if (item?.connectionType === 'wireless') return item.connectionBand || 'Wi-Fi'
-  if (item?.connectionType === 'wired') return 'LAN'
+  if (item?.connectionType === 'wired') return '有线'
   return ''
 }
 
@@ -26,6 +39,8 @@ const ACTIVE_NEIGHBOR_STATES = new Set(['REACHABLE', 'DELAY', 'PROBE'])
 const neighborIp = value => String(value || '').split('%')[0].toLowerCase()
 const neighborMac = value => String(value || '').toUpperCase()
 const validNeighborMac = value => /^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(value)
+
+const usableTerminalMac = mac => validNeighborMac(mac) && mac !== '00:00:00:00:00:00' && !(parseInt(mac, 16) & 1)
 
 function mergeNeighborStatus(states) {
   if (states.includes('online')) return 'online'
@@ -99,7 +114,7 @@ export function discoverLanNeighbors(table, lanDevices, hints = {}) {
   if (!allowed.size) return []
   const rows = []
   for (const [mac, observations] of table.observationsByMac) {
-    if (!validNeighborMac(mac) || (parseInt(mac.slice(0, 2), 16) & 1) || mac === '00:00:00:00:00:00') continue
+    if (!usableTerminalMac(mac)) continue
     const matches = observations.filter(item => allowed.has(item.device) && item.status === 'online')
     if (!matches.length) continue
     const hint = hints[mac] || hints[mac.toLowerCase()] || {}
