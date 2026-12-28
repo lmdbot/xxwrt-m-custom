@@ -513,7 +513,7 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await page.getByRole('button',{name:'登录并进入'}).click()
   await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
   await page.getByRole('button',{name:'设备',exact:true}).click()
-  const neighbor = page.locator('.terminal-tile').filter({hasText:'02:00:00:00:00:99'})
+  const neighbor = page.locator('.terminal-tile[data-mac="02:00:00:00:00:99"]')
   await expect(neighbor.locator('.terminal-online-dot')).toHaveClass(/is-online/)
   const before = reads
   live = false
@@ -521,8 +521,8 @@ test('QWRT terminal refresh discovers live LAN neighbors with optional hostname-
   await expect.poll(()=>reads).toBeGreaterThan(before)
   await expect(neighbor).toHaveCount(0)
   expect(retiredCalls).toEqual([])
-  const computer = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
-  const phone = page.locator('.terminal-tile').filter({hasText:'A6:83:E7:2C:91:0F'})
+  const computer = page.locator('.terminal-tile[data-mac="AA:BB:CC:DD:EE:FF"]')
+  const phone = page.locator('.terminal-tile[data-mac="A6:83:E7:2C:91:0F"]')
   const count = await page.locator('.terminal-tile').count()
   installed = true
   await page.getByRole('button',{name:'刷新当前页面'}).click()
@@ -1851,7 +1851,7 @@ test('terminal QoS backend selector keeps EQOS and HQoS writes separate', async 
   }
 })
 
-test('terminal cards show online first and align all badges in the MAC row', async ({ page }) => {
+test('compact terminal rows prioritize online devices, switch addresses and show totals in details', async ({ page }) => {
   await page.setViewportSize({width:360,height:800})
   let bothOfflineMeasured = false
   await page.route('**/ubus', async route => {
@@ -1892,6 +1892,8 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   await expect(page.locator('.v3-health-card')).toContainText('路由器已连接')
   await page.getByRole('button',{name:'设备',exact:true}).click()
 
+  await page.getByRole('button',{name:'终端显示与排序'}).click()
+  await page.getByText('隐藏 IP 地址',{exact:true}).click()
   const cards = page.locator('.terminal-tile')
   const presenceOrder = () => cards.evaluateAll(elements => elements.map(card => {
     const dot = card.querySelector('.terminal-online-dot')
@@ -1926,35 +1928,27 @@ test('terminal cards show online first and align all badges in the MAC row', asy
 
   const dualStack = cards.filter({hasText:'AA:BB:CC:DD:EE:FF'})
   const traffic = dualStack.getByRole('group',{name:'终端流量'})
-  await expect(traffic.getByText('当日',{exact:true})).toBeVisible()
-  await expect(traffic.getByText('1.0 MB',{exact:true})).toBeVisible()
-  await expect(traffic.getByText('512 B',{exact:true})).toBeVisible()
   await expect(traffic.getByText('1.0 KB/s',{exact:true})).toBeVisible()
   await expect(traffic.getByText('0 B/s',{exact:true})).toBeVisible()
   await expect(offlineCards.last().getByText('流量 —',{exact:true})).toBeVisible()
   await expect(offlineCards.last().getByRole('group',{name:'终端流量'})).toHaveCount(0)
-  const row = dualStack.getByRole('group',{name:'MAC 地址与终端标签'})
+  const row = dualStack.locator('.client-address')
   await expect(row.getByText(/^(在线|离线)$/)).toHaveCount(0)
   await expect(dualStack.locator('.terminal-online-dot')).toHaveAttribute('title','在线')
   await expect(dualStack).toHaveAttribute('aria-label',/，在线(?:，|$)/)
   await expect(offlineCards.first().locator('.terminal-online-dot')).toHaveAttribute('title','离线')
   await expect(offlineCards.first()).toHaveAttribute('aria-label',/，离线(?:，|$)/)
-  for (const text of ['DHCPv4','DHCPv6','随机 MAC']) await expect(row.getByText(text,{exact:true})).toBeAttached()
-  const geometry = await row.evaluate(node => {
-    const rect = element => element.getBoundingClientRect()
-    const midY = box => (box.top + box.bottom) / 2
-    const mac = rect(node.querySelector('.terminal-mac'))
-    const icon = rect(node.closest('.terminal-tile').querySelector('.terminal-identity'))
-    const chips = [...node.querySelectorAll('.terminal-tag')].map(rect)
-    return {
-      noWrap:getComputedStyle(node).flexWrap === 'nowrap',
-      afterMac:chips.every(chip => chip.left >= mac.right),
-      centered:chips.every(chip => Math.abs(midY(chip) - midY(icon)) <= 5),
-      equalHeight:chips.every(chip => chip.height === chips[0].height),
-      noPageOverflow:document.documentElement.scrollWidth <= innerWidth
-    }
-  })
-  expect(geometry).toEqual({noWrap:true,afterMac:true,centered:true,equalHeight:true,noPageOverflow:true})
+  await expect(row).not.toContainText('DHCPv4')
+  await expect(row).not.toContainText('随机 MAC')
+  await expect(dualStack).not.toContainText('192.168.100.88')
+  expect(await cards.evaluateAll(nodes => nodes.every(node => {
+    const title = node.querySelector('.terminal-heading').getBoundingClientRect()
+    const speed = node.querySelector('.client-rates, .missing').getBoundingClientRect()
+    return node.scrollWidth <= node.clientWidth + 1 && title.right <= speed.left + 1 &&
+      node.getBoundingClientRect().height < 90 && document.documentElement.scrollWidth <= innerWidth
+  }))).toBe(true)
+  await page.locator('.client-tabs').scrollIntoViewIfNeeded()
+  await page.screenshot({path:'test-results/screenshots/compact-devices.png'})
 
   bothOfflineMeasured = true
   await page.getByRole('button',{name:'刷新当前页面'}).click()
@@ -1969,7 +1963,9 @@ test('terminal cards show online first and align all badges in the MAC row', asy
   expect(sortedByIp).toEqual([...sortedByIp].sort())
   await dualStack.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog').getByText('终端详情',{exact:true})).toBeVisible()
+  const detail = page.getByRole('dialog')
+  await expect(detail.getByText('终端详情',{exact:true})).toBeVisible()
+  for (const text of ['DHCPv4','DHCPv6','随机 MAC','当日','1.0 MB','512 B']) await expect(detail).toContainText(text)
 })
 
 test('all four line-chart entry points use MaoFan SVG with real points, legends and touch/keyboard inspection', async ({ page }) => {
@@ -2090,6 +2086,7 @@ test('MaoFan WAN history is visible at first login without a local rate and stay
 })
 
 test('remote AP pairs via the main router, enriches live client details and drops stale Wi-Fi on failure',async({page})=>{
+  await page.addInitScript(() => localStorage.setItem('xxwrt_material_color_mode','dark'))
   const origin = 'https://router.example.org'
   const ip = '192.168.100.2'
   const pin = ip + ' ssh-rsa ' + 'A'.repeat(48)
@@ -2178,7 +2175,22 @@ test('remote AP pairs via the main router, enriches live client details and drop
   await expect(list.locator('.radio').filter({hasText:'Home5'})).toContainText('4 台')
   await expect(list.locator('.radio').filter({hasText:'Home24'})).toContainText('10 台')
   await expect(list).toContainText('Home5')
-  await expect(list.locator('.station')).toHaveCount(14)
+  const external = list.locator('article').filter({hasText:ip})
+  await expect(list.locator('article').filter({hasText:'主路由'}).locator('.station')).toHaveCount(1)
+  await expect(external.locator('.station')).toHaveCount(14)
+  const radio5 = list.locator('.radio').filter({hasText:'Home5'})
+  await expect(list.locator('.station').filter({hasText:'-53 dBm'})).toHaveCount(1)
+  await page.screenshot({path:'test-results/screenshots/wireless-groups.png'})
+  await radio5.click()
+  await expect(external.locator('.station')).toHaveCount(10)
+  const search = page.locator('.terminal-search input').first()
+  await search.fill('Home5')
+  await expect(list.locator('.station')).toHaveCount(4)
+  await search.fill('no-such-client')
+  await expect(list).toContainText('没有匹配的终端')
+  await search.fill('')
+  await expect(external.locator('.station')).toHaveCount(10)
+  await radio5.click()
   await list.locator('.station').first().click()
   await expect(page.getByRole('dialog')).toContainText('无线接入')
   await page.keyboard.press('Escape')
@@ -2188,16 +2200,18 @@ test('remote AP pairs via the main router, enriches live client details and drop
   expect(writes[0]).toEqual({ip,password,pin:''})
   expect(await page.evaluate(()=>JSON.stringify(localStorage))).not.toContain(password)
   await page.getByRole('button',{name:'关闭无线 AP'}).click()
-  await page.getByRole('button',{name:'返回上一页'}).click()
-  await expect(page.locator('.ap-shortcut')).toContainText('1 台 AP')
-  const row = page.locator('.terminal-tile').filter({hasText:'AA:BB:CC:DD:EE:FF'})
-  const onlyAp = page.locator('.terminal-tile').filter({hasText:'02:00:00:00:00:33'})
+  await page.locator('.client-tabs button').first().click()
+  await expect(page.locator('.client-tabs button').last()).toContainText('15')
+  const row = page.locator('.terminal-tile[data-mac="AA:BB:CC:DD:EE:FF"]')
+  const onlyAp = page.locator('.terminal-tile[data-mac="02:00:00:00:00:33"]')
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('192.168.100.88')
-  await expect(row).toContainText('-53 dBm')
+  await expect(row).toContainText('5G')
   await expect(onlyAp).toHaveCount(1)
   await row.click()
   await expect(page.getByRole('dialog')).toContainText('Home5')
+  await expect(page.getByRole('dialog')).toContainText('-53 dBm')
+  await page.screenshot({path:'test-results/screenshots/wireless-detail.png'})
   await expect(page.getByRole('dialog')).toContainText('1201 Mbps / 866 Mbps')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -2205,11 +2219,12 @@ test('remote AP pairs via the main router, enriches live client details and drop
   await page.getByRole('button',{name:'刷新当前页面'}).click()
   await expect(onlyAp).toHaveCount(0)
   await expect(row).toHaveCount(1)
-  await expect(row).not.toContainText('-53 dBm')
+  await expect(row).not.toContainText('5G')
   await page.getByRole('button',{name:'网络',exact:true}).click()
   await page.locator('.v3-network-home .v3-feature-list button').filter({hasText:'无线设备'}).click()
   await expect(list).toContainText(ip)
   await expect(list).toContainText('SSH 连接失败')
-  await expect(list.locator('.station')).toHaveCount(0)
+  await expect(external.locator('.station')).toHaveCount(0)
+  await expect(list.locator('.station')).toHaveCount(1)
   expect(writes.at(-1)).toEqual({ip,password,pin})
 })

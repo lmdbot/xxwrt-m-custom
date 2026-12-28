@@ -1,6 +1,15 @@
 // English translations for core navigation, settings, device management, and monitoring.
 // Keys are the source Simplified Chinese UI strings.
 export default {
+  "终端视图": "Client view",
+  "全部终端": "All clients",
+  "无线设备列表": "Wireless clients",
+  "主路由": "Main router",
+  "MAC 类型": "MAC type",
+  "实时": "Live",
+  "当日": "Today",
+  "终端流量": "Client traffic",
+  "流量 —": "Traffic —",
   "无线 AP": "Wireless APs",
   "添加 AP": "Add AP",
   "主路由无线终端": "Router Wi-Fi clients",

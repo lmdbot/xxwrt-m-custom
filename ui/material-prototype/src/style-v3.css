@@ -118,10 +118,13 @@
 
 /* Secondary editors are full-width mobile pages, not cramped nested dialogs. */
 @media(max-width:600px){
-  .v3-network-editor-dialog .v-overlay__content,.v3-terminal-detail-dialog .v-overlay__content{
+  .v3-network-editor-dialog .v-overlay__content{
     width:100%!important;max-width:100%!important;max-height:100%!important;
     margin:0!important;border-radius:0!important}
-  .v3-network-editor-dialog .network-interface-editor,.v3-terminal-detail-dialog .v3-terminal-detail{
+  .v3-terminal-detail-dialog{align-items:flex-end!important}
+  .v3-terminal-detail-dialog .v-overlay__content{margin:0!important;width:100%!important;max-width:100%!important;max-height:92dvh!important}
+  .v3-terminal-detail-dialog .v3-terminal-detail{border-radius:24px 24px 0 0!important;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .v3-network-editor-dialog .network-interface-editor{
     height:100%;width:100%;max-height:100%;border-radius:0!important;
     display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);
     padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -335,43 +338,35 @@
 .xxwrt-v3 .v3-source-chip.is-selected{background:var(--ui-surface-2);color:var(--ui-primary);border-color:var(--ui-primary)}
 .xxwrt-v3 .v3-active-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--ui-muted);font-size:12px;line-height:19px;padding:1px 3px 9px}
 .xxwrt-v3 .v3-active-source button{color:var(--ui-primary);font-weight:700;text-decoration:underline}
-.xxwrt-v3 .terminal-grid{display:flex;flex-direction:column;gap:8px;width:100%;padding:0;border:0;border-radius:0;overflow:visible;background:transparent;box-shadow:none}
-.xxwrt-v3 .terminal-grid .terminal-tile{display:grid!important;grid-template-columns:37px minmax(0,1fr) 19px;grid-template-rows:auto minmax(37px,auto) auto auto;column-gap:10px!important;row-gap:0!important;align-items:center;min-height:76px!important;padding:8px 12px!important;margin:0;background:var(--ui-surface)!important;border:1px solid var(--ui-border)!important;border-radius:14px!important;box-shadow:none!important}
-.xxwrt-v3 .terminal-grid .terminal-tile:last-child{border-bottom:1px solid var(--ui-border)!important}
-/* All device cards share one surface; a touch must not leave a gray selected-looking row. */
-.xxwrt-v3 .terminal-grid .terminal-tile:active{background:var(--ui-surface)!important}
-.xxwrt-v3 .terminal-grid .terminal-tile .v-card__overlay,
-.xxwrt-v3 .terminal-grid .terminal-tile .v-card__underlay{display:none!important}
-.xxwrt-v3 .terminal-grid .terminal-identity{grid-area:2/1;flex:0 0 37px!important;width:37px!important;height:37px!important;border-radius:12px!important}
-.xxwrt-v3 .terminal-grid .terminal-heading{grid-area:1/2;min-width:0;min-height:19px;display:flex;align-items:center}
-.xxwrt-v3 .terminal-grid .terminal-name-line{display:flex;align-items:center;flex:1 1 auto;min-width:0;gap:7px}
-.xxwrt-v3 .terminal-grid .terminal-name{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700}
-.xxwrt-v3 .terminal-grid .terminal-information-row{
- grid-area:2/2;display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0;
- height:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+.xxwrt-v3 .client-tabs{display:flex;gap:4px;padding:4px;border-radius:15px;background:var(--ui-surface);margin-bottom:12px}
+.xxwrt-v3 .client-tabs button{flex:1;min-width:0;min-height:40px;line-height:1.25;font-size:15px;font-weight:650;color:var(--ui-muted);border-radius:12px}
+.xxwrt-v3 .client-tabs button[aria-pressed=true],.xxwrt-v3 .terminal-screen .v3-terminal-status button.is-selected{
+ background:rgba(var(--v-theme-primary),.14);color:var(--ui-primary);box-shadow:none
 }
-.xxwrt-v3 .terminal-grid .terminal-information-row:focus-visible{outline:2px solid var(--ui-primary);outline-offset:-2px;border-radius:6px}
-.xxwrt-v3 .terminal-grid .terminal-mac{flex:none;font-size:10px;letter-spacing:.03px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.xxwrt-v3 .terminal-grid .terminal-subline{grid-area:3/2;min-width:0;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;line-height:16px}
-.xxwrt-v3 .terminal-grid .terminal-kind,.xxwrt-v3 .terminal-grid .terminal-traffic-unavailable{font-size:10px;color:var(--ui-muted)}
-.xxwrt-v3 .terminal-grid .terminal-name-line .terminal-kind{flex:0 0 auto;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xxwrt-v3 .terminal-grid .terminal-ip{font-size:11px;min-width:0;overflow-wrap:anywhere}
-.xxwrt-v3 .terminal-grid .terminal-trailing{grid-area:2/3;display:flex;align-items:center;justify-content:flex-end}
-.xxwrt-v3 .terminal-grid .terminal-traffic{grid-area:4/2;min-width:0;display:grid;gap:2px;margin-top:3px;color:var(--ui-muted);font-size:11px;line-height:16px}
-.xxwrt-v3 .terminal-grid .terminal-traffic-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
-.xxwrt-v3 .terminal-grid .terminal-traffic-row span{white-space:nowrap}
-.xxwrt-v3 .terminal-grid .terminal-traffic-row strong{color:var(--ui-text);font-weight:650;font-variant-numeric:tabular-nums}
-
-.xxwrt-v3 .terminal-grid .terminal-information-row .terminal-tag.v-chip{
- box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
- flex:none;height:21px!important;min-height:21px!important;padding:0 5px!important;
- border-radius:999px!important;font-size:10px!important;line-height:14px!important;
- font-weight:650!important;white-space:nowrap
+.xxwrt-v3 .terminal-screen .v3-terminal-status{background:transparent;padding:0;gap:8px;margin-bottom:12px}
+.xxwrt-v3 .terminal-screen .v3-terminal-status button{min-height:36px;border-radius:20px;font-size:12px;background:var(--ui-surface)}
+.xxwrt-v3 .terminal-grid{display:flex;flex-direction:column;gap:0;width:100%;padding:0;border:0;border-radius:18px;overflow:hidden;background:var(--ui-surface);box-shadow:none}
+.xxwrt-v3 .terminal-grid .terminal-tile{
+ display:grid!important;grid-template-columns:37px minmax(0,1fr) auto;column-gap:11px!important;align-items:center;
+ min-height:73px!important;padding:11px 14px!important;margin:0;color:var(--ui-text);background:var(--ui-surface)!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important
 }
-.xxwrt-v3 .terminal-grid .terminal-information-row .v-chip__content{
- display:inline-flex;align-items:center;line-height:14px!important;white-space:nowrap
-}
-.xxwrt-v3 .terminal-grid .terminal-information-row .v-chip__prepend{display:inline-flex;align-items:center;margin-inline-end:3px}
+.xxwrt-v3 .terminal-grid .terminal-tile.station{min-height:67px!important}
+.xxwrt-v3 .terminal-grid .terminal-tile+.terminal-tile:before{content:'';position:absolute;inset:0 14px auto;height:1px;background:var(--ui-border)}
+.xxwrt-v3 .terminal-grid .terminal-identity{width:37px!important;height:37px!important;border-radius:12px!important}
+.xxwrt-v3 .terminal-grid .terminal-heading{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.xxwrt-v3 .terminal-grid .terminal-name-line{display:flex;align-items:center;min-width:0;gap:7px}
+.xxwrt-v3 .terminal-grid .terminal-name{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:700}
+.xxwrt-v3 .terminal-grid .terminal-kind{color:var(--ui-muted);font-size:11px;flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xxwrt-v3 .terminal-grid .client-address,.xxwrt-v3 .terminal-grid .terminal-heading .client-rates{display:flex;align-items:center;gap:3px 8px;flex-wrap:wrap}
+.xxwrt-v3 .terminal-grid .terminal-mac{min-width:0;color:var(--ui-muted);font-size:11px;font-variant-numeric:tabular-nums}
+.xxwrt-v3 .terminal-grid .client-band,.xxwrt-v3 .terminal-grid .client-signal{display:inline-flex;align-items:center;gap:3px;font-size:12px;white-space:nowrap;font-weight:600;color:var(--ui-primary)}
+.xxwrt-v3 .terminal-grid .client-band.low{color:var(--ui-teal)}
+.xxwrt-v3 .terminal-grid .client-signal{color:var(--ui-success)}
+.xxwrt-v3 .terminal-grid .client-signal.fair{color:var(--ui-primary)}
+.xxwrt-v3 .terminal-grid .client-signal.weak{color:var(--ui-warning)}
+.xxwrt-v3 .terminal-grid .client-signal.missing{color:var(--ui-muted)}
+.xxwrt-v3 .terminal-grid .terminal-heading .client-rates strong{font-weight:400;color:var(--ui-muted);font-size:11px}
 .xxwrt-v3 .terminal-online-dot.is-online{background:var(--ui-success);box-shadow:0 0 0 3px rgba(20,170,101,.12)}
 .xxwrt-v3 .terminal-online-dot.is-offline{background:var(--ui-error);box-shadow:0 0 0 3px rgba(220,80,91,.12)}
 .xxwrt-v3 .terminal-online-dot.is-unknown{background:var(--ui-muted);box-shadow:0 0 0 3px rgba(99,117,142,.12)}
@@ -545,23 +540,23 @@
 }
 .xxwrt-v3 .v3-terminal-detail .v-card-text{padding:16px}
 .xxwrt-v3 .v3-terminal-detail-hero{
-  padding:17px 15px;margin-bottom:20px;
+  padding:12px 14px;margin-bottom:12px;
   border:1px solid var(--ui-border);border-radius:19px;
   background:linear-gradient(128deg,#e5f4ff,#cfdeff);color:#13274b
 }
 .xxwrt-v3 .v3-terminal-detail-heading{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  margin-bottom:12px
+  display:flex;align-items:center;gap:8px;font-size:12px;
+  margin-bottom:6px
 }
 .xxwrt-v3 .v3-terminal-detail-heading h2{
   font-size:19px;line-height:26px;font-weight:700;
   margin:0;min-width:0;overflow-wrap:anywhere
 }
 .xxwrt-v3 .v3-terminal-detail-hero p{
-  margin:5px 0;font-size:13px;line-height:20px;font-variant-numeric:tabular-nums
+  margin:4px 0;font-size:12px;line-height:19px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums
 }
 .xxwrt-v3 .v3-terminal-detail-hero small{
-  display:block;margin-top:12px;font-size:12px;line-height:18px;color:#536f8f
+  display:block;margin-top:4px;font-size:12px;line-height:18px;color:#536f8f
 }
 .xxwrt-v3 .v3-terminal-detail-section{
   margin:20px 2px 10px;font-size:16px;line-height:23px;font-weight:700
@@ -572,7 +567,7 @@
 }
 .xxwrt-v3 .v3-terminal-detail-info>div{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  min-height:55px;padding:12px 14px;border-bottom:1px solid var(--ui-border);
+  min-height:43px;padding:9px 14px;border-bottom:1px solid var(--ui-border);
   font-size:13px;line-height:20px
 }
 .xxwrt-v3 .v3-terminal-detail-info>div:last-child{border-bottom:0}
@@ -908,10 +903,10 @@
 .xxwrt-v3 .terminal-grid .terminal-tile:focus-visible{
   outline:2px solid var(--ui-primary);outline-offset:-2px;z-index:1
 }
-.xxwrt-v3 .terminal-grid .terminal-trailing>.v-icon{color:var(--ui-muted)!important;flex:none}
+
 .xxwrt-v3 .top-bar .v3-theme-toggle{min-height:48px;height:48px}
 @media(max-width:390px){
-  .xxwrt-v3 .terminal-grid .terminal-tile{grid-template-columns:34px minmax(0,1fr) 16px;grid-template-rows:auto minmax(34px,auto) auto auto;padding:8px!important;column-gap:7px!important}
+  .xxwrt-v3 .terminal-grid .terminal-tile{grid-template-columns:34px minmax(0,1fr) auto;padding:10px 9px!important;column-gap:7px!important}
   .xxwrt-v3 .terminal-grid .terminal-identity{flex-basis:34px!important;width:34px!important;height:34px!important}
 }
 
@@ -1098,8 +1093,7 @@
 }
 
 
-/* Primary-pages device composition: the status segmented control begins the
-   content; optional source chips stay behind a clear filter affordance. */
+/* Device source filters remain optional below the client tabs. */
 .xxwrt-v3 .terminal-screen{min-width:0}
 .xxwrt-v3 .v3-terminal-status{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));

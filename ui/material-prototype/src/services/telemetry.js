@@ -133,7 +133,7 @@ export async function readWirelessStations(client) {
     const clients = Array.isArray(status?.results) ? status.results :
       Array.isArray(status?.assoclist) ? status.assoclist : []
     return clients.map(c => ({
-      device: dev, band,
+      device: dev, band, ssid: info?.ssid || '', channel: info?.channel ?? null,
       mac: String(c.mac || c.macaddr || '--').toUpperCase(),
       signal: c.signal ?? null,
       rxRate: c.rx?.rate ?? c.rx_rate ?? null,
